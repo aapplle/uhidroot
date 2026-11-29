@@ -22,8 +22,11 @@ object KernelFamily {
     fun templateAsset(release: String): String? = of(release)?.let { "templates/" + it + ".json" }
 
     /**
-     * 已在真机上跑通的内核家族。6.1 目前只做到"能出档"（185/185 ok=true），
-     * 利用链未在 8g3 上验证，因此不在此集合里 —— 执行会被拒绝。
+     * 已在真机上跑通的内核家族。
+     *
+     * 6.1（8 Gen 3）与 6.12（8 Elite Gen 5）都已经做到"能出档"
+     * （185/185、111/111 ok=true），但利用链未在对应真机上验证，因此不在此集合 —— 执行会被拒绝，
+     * 测试者可用「允许在未验证内核上执行」开关显式放行。
      */
     val VALIDATED: Set<String> = setOf("6.6")
 

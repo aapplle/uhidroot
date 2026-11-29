@@ -34,6 +34,7 @@ class KernelFamilyTest {
     fun `template asset follows the family`() {
         assertEquals("templates/6.1.json", KernelFamily.templateAsset("6.1.157-android14-11-o-gbb683b321e0c"))
         assertEquals("templates/6.6.json", KernelFamily.templateAsset("6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k"))
+        assertEquals("templates/6.12.json", KernelFamily.templateAsset("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
         assertNull(KernelFamily.templateAsset(""))
     }
 }
