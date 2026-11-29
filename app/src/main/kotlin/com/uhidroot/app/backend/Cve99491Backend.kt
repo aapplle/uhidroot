@@ -170,7 +170,15 @@ class Cve99491Backend(
             }
             onLog("<i> 配置档来源：" + store.activeSourceLabel())
             onLog("<b> 开始：临时 root → 加载 root 管理器")
-            val settings = store.settings()
+            /* 未验证内核上收敛喷射参数：现场实测放大喷射只会从"安全失败"变成"卡死重启"。 */
+            val (settings, clamped) = ExecutionSafety.clamp(
+                store.settings(),
+                unvalidated = !KernelFamily.isValidated(runningRelease),
+            )
+            if (clamped.isNotEmpty()) {
+                onLog("<w> 未验证内核：已收敛参数 " + clamped.joinToString("、"))
+                onLog("<w> 测试目标是把链路跑通，不是靠加大喷射；参数放大在 6.1 上会导致卡死重启")
+            }
             val command = runCatching { Cve99491Command.build(base, settings) }
                 .getOrElse { error ->
                     onLog("<s> error: 命令参数非法：" + (error.message ?: "未知错误"))
