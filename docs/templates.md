@@ -10,7 +10,7 @@
 | 6.6（8 Elite / SM8750） | 内置 23 档 + `templates/6.6.json` | 213 | 23 | 213/213 | 基准；一加 13 真机跑通 |
 | 6.1（8 Gen 3 / SM8650） | `templates/6.1.json` | 185 | 108 | **185/185** | `cred_req` 176、`spray_len` 1664、`selinux_initialized_off` 2 |
 | 6.12（8 Elite Gen 5） | `templates/6.12.json` | 111 | 30 | **111/111** | `input_dev` 1592；`cred` 仍 184；`handle_events` 走别名 |
-| 6.18（8 Elite Gen 5 后期 / 一加 16） | 沿用 6.12 模板 | 4 | 2 | **4/4** | 标定器自动重算 uhid 偏移（waitq 4464 / outq 4488 / worker 9200） |
+| 6.18（8 Elite Gen 5 后期 / 一加 16） | `templates/6.18.json` | 4 | 2 | **4/4** | 标定器自动重算 uhid 偏移（waitq 4464 / outq 4488 / worker 9200） |
 
 镜像总数 513 / 唯一 release 143（`research/rom-coverage/release-index.tsv`）。
 
