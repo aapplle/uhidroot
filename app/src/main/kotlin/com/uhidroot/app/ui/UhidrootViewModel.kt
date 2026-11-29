@@ -98,6 +98,8 @@ class UhidrootViewModel(
                 builtinAvailable = builtinAvailable,
                 builtinLabel = builtinLabel,
                 executionFields = ToolFields.fields(settings, CpuProbe.primeCore()),
+                cpuCore = if (settings.cpu >= 0) settings.cpu else CpuProbe.primeCore(),
+                cpuOptions = CpuProbe.onlineCpus().map { core -> core to CpuProbe.label(core) },
                 executionEditing = if (state.executionEditing.isEmpty()) {
                     ToolFields.fields(settings, CpuProbe.primeCore()).associate { it.path to it.value.toString() }
                 } else {
@@ -177,6 +179,20 @@ class UhidrootViewModel(
     fun toggleSafeMode(enabled: Boolean) {
         repository.setSafeModeEnabled(enabled)
         mutableState.update { it.copy(safeModeEnabled = enabled) }
+    }
+
+    fun onOpenCpuPicker() {
+        mutableState.update { it.copy(cpuPickerVisible = true) }
+    }
+
+    fun onCloseCpuPicker() {
+        mutableState.update { it.copy(cpuPickerVisible = false) }
+    }
+
+    fun onCpuSelected(core: Int) {
+        mutableState.update { it.copy(cpuPickerVisible = false) }
+        onExecutionFieldChanged(com.uhidroot.app.domain.model.ToolFields.CPU, core.toString())
+        onSaveGeneral()
     }
 
     fun onAllowUnvalidatedChanged(enabled: Boolean) {

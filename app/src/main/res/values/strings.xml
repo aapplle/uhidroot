@@ -111,4 +111,7 @@
     <string name="builtin_unavailable_hint">No bundled profile for this kernel — switching back will be refused. Parse the boot image first.</string>
     <string name="allow_unvalidated_label">Run on unvalidated kernel (testing)</string>
     <string name="allow_unvalidated_summary">Execution is blocked by default on kernels we have not verified on a device; enabling this may panic the kernel and reboot the device</string>
+    <string name="cpu_label">Execution core</string>
+    <string name="cpu_summary_auto">Auto (fastest cluster)</string>
+    <string name="cpu_picker_title">Choose execution core</string>
 </resources>

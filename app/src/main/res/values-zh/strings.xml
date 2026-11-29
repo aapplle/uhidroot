@@ -111,4 +111,7 @@
     <string name="builtin_unavailable_hint">本机内核没有内置档，切回后会被拒绝；请先解析一次 boot.img</string>
     <string name="allow_unvalidated_label">允许在未验证内核上执行（测试用）</string>
     <string name="allow_unvalidated_summary">内核系列未经真机验证时默认拒绝执行；打开后可继续，但可能导致内核 panic 并自动重启</string>
+    <string name="cpu_label">执行核心</string>
+    <string name="cpu_summary_auto">自动（最高频簇）</string>
+    <string name="cpu_picker_title">选择执行核心</string>
 </resources>

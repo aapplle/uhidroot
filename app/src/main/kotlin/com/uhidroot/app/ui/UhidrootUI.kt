@@ -120,6 +120,10 @@ data class UhidrootUiState(
     val executionRelease: String = "",
     val executionHasProfile: Boolean = false,
     val executionFields: List<ExecutionFieldValue> = emptyList(),
+    /** 执行核选择（首页下拉）：当前核 + 全部可选项描述。 */
+    val cpuCore: Int = 0,
+    val cpuOptions: List<Pair<Int, String>> = emptyList(),
+    val cpuPickerVisible: Boolean = false,
     val executionEditing: Map<String, String> = emptyMap(),
     /** 当前页面。旧实现用 5 个布尔表达同一件事，且与 backStack 三处冗余。 */
     val screen: AppScreen = AppScreen.Main,
@@ -180,6 +184,12 @@ interface UhidrootActions {
     fun onSoftRebootChanged(enabled: Boolean)
 
     fun onAllowUnvalidatedChanged(enabled: Boolean)
+    fun onOpenCpuPicker()
+
+    fun onCloseCpuPicker()
+
+    fun onCpuSelected(core: Int)
+
     fun onOpenManagerPicker()
     fun onCloseManagerPicker()
     fun onManagerSelected(pkg: String?)
@@ -338,6 +348,7 @@ internal fun UhidrootApp(
                 UhidrootDialog(state = state, actions = actions)
                 UhidrootExecutionSheet(state = state, actions = actions)
                 UhidrootManagerPickerSheet(state = state, actions = actions)
+                UhidrootCpuPickerSheet(state = state, actions = actions)
             }
         }
     }
@@ -425,6 +436,36 @@ private fun UhidrootExecutionSheet(
                     .heightIn(min = 240.dp, max = 520.dp)
                     .navigationBarsPadding(),
             )
+        },
+    )
+}
+
+@Composable
+private fun UhidrootCpuPickerSheet(
+    state: UhidrootUiState,
+    actions: UhidrootActions,
+) {
+    OverlayBottomSheet(
+        show = state.cpuPickerVisible,
+        title = stringResource(R.string.cpu_picker_title),
+        onDismissRequest = actions::onCloseCpuPicker,
+        content = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .navigationBarsPadding()
+                    .selectableGroup(),
+            ) {
+                items(state.cpuOptions) { option ->
+                    ManagerPickerRow(
+                        title = option.second,
+                        subtitle = null,
+                        icon = null,
+                        selected = option.first == state.cpuCore,
+                    ) { actions.onCpuSelected(option.first) }
+                }
+            }
         },
     )
 }
@@ -761,6 +802,13 @@ private fun ControlPanel(
                 title = stringResource(R.string.soft_reboot_label),
                 summary = stringResource(R.string.soft_reboot_summary),
             )
+            /* 执行核：与界面参考实现一致，默认落在最高频簇的大核，可手动切换。 */
+            ArrowPreference(
+                title = stringResource(R.string.cpu_label),
+                summary = state.cpuOptions.firstOrNull { it.first == state.cpuCore }?.second
+                    ?: stringResource(R.string.cpu_summary_auto),
+                onClick = actions::onOpenCpuPicker,
+            )
             SwitchPreference(
                 checked = state.allowUnvalidatedEnabled,
                 onCheckedChange = actions::onAllowUnvalidatedChanged,
@@ -955,6 +1003,7 @@ internal fun ExecutionEditor(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         for (field in state.executionFields) {
+            if (field.path == com.uhidroot.app.domain.model.ToolFields.CPU) continue
             val text = state.executionEditing[field.path] ?: field.value.toString()
             val title = fieldLabel(field.path, field.path.substringAfterLast('.'))
             if (field.path == ToolFields.MODE) {
