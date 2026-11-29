@@ -45,6 +45,7 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
             socName = resolveSocName(),
             safeModeEnabled = settings.safeMode,
             softRebootEnabled = settings.softReboot,
+            allowUnvalidatedEnabled = settings.allowUnvalidated,
             shizukuStatus = shizuku.status(),
         )
     }
@@ -55,6 +56,10 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
 
     override fun setSoftRebootEnabled(enabled: Boolean) {
         store.setSoftRebootEnabled(enabled)
+    }
+
+    override fun setAllowUnvalidatedEnabled(enabled: Boolean) {
+        store.setAllowUnvalidated(enabled)
     }
 
     override fun selectedManagerPackage(): String? = store.settings().managerPackage

@@ -22,6 +22,8 @@ interface UhidrootRepository {
 
     fun setSafeModeEnabled(enabled: Boolean)
 
+    fun setAllowUnvalidatedEnabled(enabled: Boolean)
+
     fun setSoftRebootEnabled(enabled: Boolean)
 
     fun selectedManagerPackage(): String?

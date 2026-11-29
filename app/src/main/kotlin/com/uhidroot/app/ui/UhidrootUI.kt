@@ -111,6 +111,7 @@ data class UhidrootUiState(
     val safeModeEnabled: Boolean = false,
     /** App 级开关：加载后自动用户态重启。 */
     val softRebootEnabled: Boolean = false,
+    val allowUnvalidatedEnabled: Boolean = false,
     val executionSheetVisible: Boolean = false,
     val executionSheetDismissible: Boolean = false,
     /** 对话框的完整状态。旧实现用 7 个字段 + DialogType 描述同一个对话框。 */
@@ -177,6 +178,8 @@ interface UhidrootActions {
 
     /** App 级开关：加载后自动用户态重启。 */
     fun onSoftRebootChanged(enabled: Boolean)
+
+    fun onAllowUnvalidatedChanged(enabled: Boolean)
     fun onOpenManagerPicker()
     fun onCloseManagerPicker()
     fun onManagerSelected(pkg: String?)
@@ -757,6 +760,12 @@ private fun ControlPanel(
                 onCheckedChange = actions::onSoftRebootChanged,
                 title = stringResource(R.string.soft_reboot_label),
                 summary = stringResource(R.string.soft_reboot_summary),
+            )
+            SwitchPreference(
+                checked = state.allowUnvalidatedEnabled,
+                onCheckedChange = actions::onAllowUnvalidatedChanged,
+                title = stringResource(R.string.allow_unvalidated_label),
+                summary = stringResource(R.string.allow_unvalidated_summary),
             )
             /* Shizuku 是唯一执行路径，不能「关闭」；这里只显示状态，点按去授权/启动。 */
             ArrowPreference(

@@ -140,6 +140,7 @@ private fun UhidrootRoute(
             override fun onParseImage() = viewModel.onParseImage()
             override fun onSafeModeChanged(enabled: Boolean) = viewModel.toggleSafeMode(enabled)
             override fun onSoftRebootChanged(enabled: Boolean) = viewModel.toggleSoftReboot(enabled)
+            override fun onAllowUnvalidatedChanged(enabled: Boolean) = viewModel.onAllowUnvalidatedChanged(enabled)
             override fun onOpenManagerPicker() = viewModel.onOpenManagerPicker()
             override fun onCloseManagerPicker() = viewModel.onCloseManagerPicker()
             override fun onManagerSelected(pkg: String?) = viewModel.onManagerSelected(pkg)

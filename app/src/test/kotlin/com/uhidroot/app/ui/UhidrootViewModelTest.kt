@@ -121,6 +121,8 @@ class UhidrootViewModelTest {
             settings = settings.copy(safeMode = enabled)
         }
 
+        override fun setAllowUnvalidatedEnabled(enabled: Boolean) { }
+
         override fun setSoftRebootEnabled(enabled: Boolean) {
             settings = settings.copy(softReboot = enabled)
         }

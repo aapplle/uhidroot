@@ -88,6 +88,7 @@ class UhidrootViewModel(
                 socName = snapshot.socName,
                 safeModeEnabled = snapshot.safeModeEnabled,
                 softRebootEnabled = snapshot.softRebootEnabled,
+                allowUnvalidatedEnabled = snapshot.allowUnvalidatedEnabled,
                 shizukuStatus = snapshot.shizukuStatus,
                 executionRelease = snapshot.kernelRelease,
                 executionHasProfile = hasProfile,
@@ -174,6 +175,11 @@ class UhidrootViewModel(
     fun toggleSafeMode(enabled: Boolean) {
         repository.setSafeModeEnabled(enabled)
         mutableState.update { it.copy(safeModeEnabled = enabled) }
+    }
+
+    fun onAllowUnvalidatedChanged(enabled: Boolean) {
+        mutableState.update { it.copy(allowUnvalidatedEnabled = enabled) }
+        viewModelScope.launch(Dispatchers.IO) { repository.setAllowUnvalidatedEnabled(enabled) }
     }
 
     fun onStatusClick() {

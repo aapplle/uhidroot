@@ -42,6 +42,7 @@ class ProfileStore(context: Context) {
         mode = prefs.getString("mode", "real_cred") ?: "real_cred",
         safeMode = prefs.getBoolean("safe_mode", false),
         softReboot = prefs.getBoolean("soft_reboot", false),
+        allowUnvalidated = prefs.getBoolean("allow_unvalidated", false),
         managerPackage = prefs.getString("manager_pkg", null)?.takeIf { it.isNotBlank() },
     )
 
@@ -53,6 +54,7 @@ class ProfileStore(context: Context) {
             .putString("mode", value.mode)
             .putBoolean("safe_mode", value.safeMode)
             .putBoolean("soft_reboot", value.softReboot)
+            .putBoolean("allow_unvalidated", value.allowUnvalidated)
             .putString("manager_pkg", value.managerPackage)
             .apply()
     }
@@ -76,6 +78,9 @@ class ProfileStore(context: Context) {
 
     fun setSoftRebootEnabled(enabled: Boolean): ToolSettings =
         updateSettings { it.copy(softReboot = enabled) }
+
+    fun setAllowUnvalidated(enabled: Boolean): ToolSettings =
+        updateSettings { it.copy(allowUnvalidated = enabled) }
 
     fun setManagerPackage(pkg: String?): ToolSettings =
         updateSettings { it.copy(managerPackage = pkg) }
