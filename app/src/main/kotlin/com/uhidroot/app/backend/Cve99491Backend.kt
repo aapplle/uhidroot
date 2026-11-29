@@ -141,6 +141,16 @@ class Cve99491Backend(
                 return@withContext 3
             }
 
+            /* 内核家族未经真机验证时拒绝执行：模板只能保证"出档"，不能保证利用链成立。
+             * 8g3（6.1）在测试机上就是这样连崩 5 次（每次都自动重启）。 */
+            if (!KernelFamily.isValidated(runningRelease)) {
+                val fam = KernelFamily.of(runningRelease) ?: "未知"
+                onLog("<s> error: 内核系列 " + fam + " 未经真机验证，已阻止执行")
+                onLog("<i> 该系列的利用链尚未在真机上跑通，执行可能导致内核 panic 与设备自动重启")
+                onLog("<i> 已真机验证的系列：" + KernelFamily.VALIDATED.joinToString("、"))
+                return@withContext 5
+            }
+
             val base = stage(onLog)
             if (base == null) {
                 onLog("<s> error: 暂存目录不可写")

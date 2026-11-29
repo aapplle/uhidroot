@@ -1,16 +1,21 @@
-# Gradle / Android
-.gradle/
-build/
-app/build/
+/ghostlock
 local.properties
-.kotlin/
+.gradle/
 .idea/
+.kotlin/
+cmake-build-*/
 *.iml
-
-# 签名材料（不要提交）
-*.jks
-*.keystore
-
-# 系统
+app/build/
+libghostlock.so
+libextract.so
+build/
+/.build/
 .DS_Store
 __pycache__
+/devices
+target/
+*.jks
+*.keystore
+/.codex/
+/src/.codex/config.toml
+/ghostlock *

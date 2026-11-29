@@ -100,6 +100,12 @@ class ProfileStore(context: Context) {
         Unit
     }
 
+    /** 按内核家族取模板（assets/templates/<major.minor>.json）；没有该家族模板时返回 null。 */
+    fun familyTemplate(release: String): String? {
+        val asset = KernelFamily.templateAsset(release) ?: return null
+        return runCatching { app.assets.open(asset).bufferedReader().use { it.readText() } }.getOrNull()
+    }
+
     fun builtinText(): String = runCatching {
         app.assets.open("profile.json").bufferedReader().use { it.readText() }
     }.getOrDefault("")
