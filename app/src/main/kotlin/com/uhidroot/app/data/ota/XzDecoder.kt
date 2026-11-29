@@ -75,17 +75,80 @@ object XzDecoder {
         if (flags and 0x40 != 0) varint() // compressed size, unused
         if (flags and 0x80 != 0) varint() // uncompressed size, unused
 
-        var isLzma2 = false
+        /* 过滤器链：payload（以及部分 6.18 / 联发科内核镜像）会用 [ARM64 BCJ, LZMA2]。
+         * BCJ 没有状态，解码后对整块做一次反变换即可；其余过滤器仍然不支持。 */
+        val filters = ArrayList<Pair<Long, ByteArray>>(filterCount)
         repeat(filterCount) {
             val filterId = varint()
             val propsSize = varint().toInt()
             if (propsSize < 0 || pos + propsSize > header.size) throw XzException("truncated filter properties")
+            filters.add(filterId to header.copyOfRange(pos, pos + propsSize))
             pos += propsSize
-            if (filterId == 0x21L) isLzma2 = true else throw XzException("unsupported filter 0x${filterId.toString(16)}")
         }
-        if (!isLzma2) throw XzException("no LZMA2 filter present")
+        if (filters.isEmpty() || filters.last().first != 0x21L) throw XzException("no LZMA2 filter present")
+        for (i in 0 until filters.size - 1) {
+            val id = filters[i].first
+            if (id != 0x0AL) throw XzException("unsupported filter 0x${id.toString(16)}")
+        }
 
+        val blockStart = output.size
         Lzma2Decoder(reader, output).run()
+        for (i in 0 until filters.size - 1) {
+            BcjArm64.decode(output, blockStart, output.size, BcjArm64.startOffset(filters[i].second))
+        }
+    }
+}
+
+/**
+ * ARM64 BCJ 反变换（xz 的 `--arm64` 过滤器，liblzma 5.4+）。
+ *
+ * 编码方向把 BL / ADRP 的相对立即数改成绝对偏移以便压缩；解码方向换回。
+ * 只处理 4 字节对齐的指令，尾部不足 4 字节原样保留。
+ */
+internal object BcjArm64 {
+
+    /** 过滤器 properties：可选的 4 字节小端 start_offset（缺省 0）。 */
+    fun startOffset(props: ByteArray): Long {
+        if (props.size < 4) return 0L
+        var v = 0L
+        for (i in 3 downTo 0) v = (v shl 8) or (props[i].toLong() and 0xFF)
+        return v
+    }
+
+    fun decode(out: OutputBuffer, from: Int, to: Int, startOffset: Long) {
+        var i = from
+        while (i + 4 <= to) {
+            val instr = out.getByte(i) or (out.getByte(i + 1) shl 8) or
+                (out.getByte(i + 2) shl 16) or (out.getByte(i + 3) shl 24)
+            val pos = startOffset.toInt() + (i - from)
+
+            if ((instr ushr 26) == 0x25) {
+                /* BL：26 位立即数 << 2 是字节偏移，编码时加了 pos，解码减回去。 */
+                val dest = (((instr and 0x03FFFFFF) shl 2) - pos) and 0x0FFFFFFF
+                put(out, i, 0x94000000.toInt() or (dest ushr 2))
+            } else if ((instr and 0x9F000000.toInt()) == 0x90000000.toInt()) {
+                /* ADRP：21 位页偏移（immlo 2 位在 29..30，immhi 19 位在 5..23）。
+                 * 编码器只转换 ±512 MiB 内的值，解码必须用同样的门限，否则会改坏未转换的指令。 */
+                var src = ((instr ushr 29) and 3) or ((instr ushr 3) and 0x001FFFFC)
+                if (src and 0x00100000 != 0) src = src or 0xFFE00000.toInt()
+                if (src >= -0x20000 && src < 0x20000) {
+                    val dest = src - (pos ushr 12)
+                    var word = (instr and 0x9000001F.toInt()) or
+                        ((dest and 3) shl 29) or
+                        ((dest and 0x0003FFFC) shl 3) or
+                        ((0 - (dest and 0x00020000)) and 0x00E00000)
+                    put(out, i, word)
+                }
+            }
+            i += 4
+        }
+    }
+
+    private fun put(out: OutputBuffer, at: Int, word: Int) {
+        out.setByte(at, word and 0xFF)
+        out.setByte(at + 1, (word ushr 8) and 0xFF)
+        out.setByte(at + 2, (word ushr 16) and 0xFF)
+        out.setByte(at + 3, (word ushr 24) and 0xFF)
     }
 }
 
@@ -161,6 +224,13 @@ internal class OutputBuffer(private val limit: Int) {
     }
 
     fun toByteArray(): ByteArray = buf.copyOf(minOf(size, limit))
+
+    /** 就地读写已解码字节（BCJ 反变换用）。 */
+    fun getByte(index: Int): Int = buf[index].toInt() and 0xFF
+
+    fun setByte(index: Int, value: Int) {
+        buf[index] = value.toByte()
+    }
 }
 
 /** LZMA2 chunk layer: control bytes, per-chunk sizes, state/props resets. */
@@ -173,9 +243,11 @@ internal class Lzma2Decoder(private val reader: ByteReader, private val output: 
             when (val control = reader.u8()) {
                 0x00 -> return // end of LZMA2 data
                 0x01, 0x02 -> {
+                    /* 非压缩块：直接把字节拷进输出。LZMA 状态必须保留 —— 实测 xz 生成的流
+                     * 在非压缩块之后仍以 reset=0 的 LZMA 块继续，丢掉状态会立刻解码成乱码
+                     * （表现为 "match distance beyond decoded data"）。 */
                     val size = (reader.u8() shl 8 or reader.u8()) + 1
                     output.append(reader.bytes(size))
-                    lzma = null // an uncompressed chunk invalidates LZMA state
                 }
 
                 in 0x03..0x7F -> throw XzException("invalid LZMA2 control byte $control")
