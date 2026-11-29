@@ -40,6 +40,7 @@ class ProfileStore(context: Context) {
         spreadCount = prefs.getInt("spread_count", 4096),
         spreadWindowMs = prefs.getInt("spread_window", 300),
         mode = prefs.getString("mode", "real_cred") ?: "real_cred",
+        cpu = prefs.getInt("exec_cpu", -1),
         safeMode = prefs.getBoolean("safe_mode", false),
         softReboot = prefs.getBoolean("soft_reboot", false),
         allowUnvalidated = prefs.getBoolean("allow_unvalidated", false),
@@ -52,6 +53,7 @@ class ProfileStore(context: Context) {
             .putInt("spread_count", value.spreadCount)
             .putInt("spread_window", value.spreadWindowMs)
             .putString("mode", value.mode)
+            .putInt("exec_cpu", value.cpu)
             .putBoolean("safe_mode", value.safeMode)
             .putBoolean("soft_reboot", value.softReboot)
             .putBoolean("allow_unvalidated", value.allowUnvalidated)

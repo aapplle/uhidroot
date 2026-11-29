@@ -24,6 +24,9 @@ interface UhidrootRepository {
 
     fun setAllowUnvalidatedEnabled(enabled: Boolean)
 
+    /** 自动选核用的默认核编号（最高频簇的大核）；检测失败返回 0。 */
+    fun primeCore(): Int
+
     fun setSoftRebootEnabled(enabled: Boolean)
 
     fun selectedManagerPackage(): String?

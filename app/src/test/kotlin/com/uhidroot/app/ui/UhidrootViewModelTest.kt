@@ -123,6 +123,8 @@ class UhidrootViewModelTest {
 
         override fun setAllowUnvalidatedEnabled(enabled: Boolean) { }
 
+        override fun primeCore(): Int = 0
+
         override fun setSoftRebootEnabled(enabled: Boolean) {
             settings = settings.copy(softReboot = enabled)
         }

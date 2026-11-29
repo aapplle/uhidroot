@@ -170,7 +170,12 @@ class Cve99491Backend(
             }
             onLog("<i> 配置档来源：" + store.activeSourceLabel())
             onLog("<b> 开始：临时 root → 加载 root 管理器")
-            val settings = store.settings()
+            val raw = store.settings()
+            /* 未指定时用最高频簇的大核（与界面参考实现一致）；绑小核会明显变慢。 */
+            val autoCore = runCatching { CpuProbe.primeCore() }.getOrDefault(0)
+            val settings = if (raw.cpu >= 0) raw else raw.copy(cpu = autoCore)
+            onLog("<i> CPU 绑定：" + CpuProbe.label(settings.cpu) +
+                (if (raw.cpu >= 0) "（手动指定）" else "（自动·最高频簇）"))
             val command = runCatching { Cve99491Command.build(base, settings) }
                 .getOrElse { error ->
                     onLog("<s> error: 命令参数非法：" + (error.message ?: "未知错误"))

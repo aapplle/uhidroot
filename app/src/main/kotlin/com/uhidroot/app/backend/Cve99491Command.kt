@@ -61,6 +61,8 @@ object Cve99491Command {
         sb.append(" ./tool --mode=").append(mode).append(" --force-fire")
         sb.append(" --spray ").append(spray)
         sb.append(" --spread ").append(spread).append(' ').append(window)
+        /* 绑核：默认落在最高频簇的大核（见 CpuTopology），可被参数覆盖。 */
+        if (settings.cpu >= 0) sb.append(" --cpu ").append(settings.cpu.coerceIn(0, 15))
         sb.append(" --profile ./profile.json")
         sb.append("; rc=\$?; echo \"[done] tool rc=\$rc\"; ")
         /* 失败时可能留下"驻留 holder"（故意占住槽位）。它不该被杀（会踩悬空指针），

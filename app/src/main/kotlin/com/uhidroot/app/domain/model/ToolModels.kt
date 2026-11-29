@@ -19,6 +19,8 @@ data class ToolSettings(
     val allowUnvalidated: Boolean = false,
     /** 指定要注册的根管理器包名；null = 默认 me.weishu.kernelsu。 */
     val managerPackage: String? = null,
+    /** 执行绑定的 CPU 核；-1 = 自动（最高频簇的大核）。 */
+    val cpu: Int = -1,
 )
 
 /** 一个可用的内核参数档（内置或用户导入）。 */
@@ -45,10 +47,14 @@ object ToolFields {
     const val SPREAD_COUNT = PREFIX + "spread_count"
     const val SPREAD_WINDOW = PREFIX + "spread_window_ms"
     const val MODE = PREFIX + "mode"
+    const val CPU = PREFIX + "cpu"
+
+    /** UI 取值范围上限（实际核数由拓扑检测决定）。 */
+    const val CPU_MAX = 15
 
     val Modes = listOf("real_cred", "tracefs", "no-tracefs")
 
-    fun fields(settings: ToolSettings): List<ExecutionFieldValue> = listOf(
+    fun fields(settings: ToolSettings, cpuDefault: Int = 0): List<ExecutionFieldValue> = listOf(
         ExecutionFieldValue(SPRAY, settings.spray.toLong(), 256, 65_536),
         ExecutionFieldValue(SPREAD_COUNT, settings.spreadCount.toLong(), 32, 65_536),
         ExecutionFieldValue(SPREAD_WINDOW, settings.spreadWindowMs.toLong(), 8, 4_096),
@@ -57,6 +63,12 @@ object ToolFields {
             Modes.indexOf(settings.mode).coerceAtLeast(0).toLong(),
             0,
             (Modes.size - 1).toLong(),
+        ),
+        ExecutionFieldValue(
+            CPU,
+            (if (settings.cpu >= 0) settings.cpu else cpuDefault).toLong(),
+            0,
+            CPU_MAX.toLong(),
         ),
     )
 
@@ -69,6 +81,7 @@ object ToolFields {
             spreadCount = pick(SPREAD_COUNT, base.spreadCount),
             spreadWindowMs = pick(SPREAD_WINDOW, base.spreadWindowMs),
             mode = Modes.getOrElse(modeIndex) { Modes.first() },
+            cpu = pick(CPU, if (base.cpu >= 0) base.cpu else 0),
         )
     }
 }

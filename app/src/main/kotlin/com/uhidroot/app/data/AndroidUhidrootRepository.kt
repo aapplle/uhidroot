@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.MediaStore
 import com.uhidroot.app.backend.CalibRunner
+import com.uhidroot.app.backend.CpuProbe
 import com.uhidroot.app.backend.TimeStamps
 import com.uhidroot.app.backend.Cve99491Backend
 import com.uhidroot.app.backend.ProfileStore
@@ -61,6 +62,8 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
     override fun setAllowUnvalidatedEnabled(enabled: Boolean) {
         store.setAllowUnvalidated(enabled)
     }
+
+    override fun primeCore(): Int = CpuProbe.primeCore()
 
     override fun selectedManagerPackage(): String? = store.settings().managerPackage
 

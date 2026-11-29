@@ -1,5 +1,7 @@
 package com.uhidroot.app.ui
 
+import com.uhidroot.app.backend.CpuProbe
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.uhidroot.app.R
@@ -95,9 +97,9 @@ class UhidrootViewModel(
                 builtinMatched = activeMatches,
                 builtinAvailable = builtinAvailable,
                 builtinLabel = builtinLabel,
-                executionFields = ToolFields.fields(settings),
+                executionFields = ToolFields.fields(settings, CpuProbe.primeCore()),
                 executionEditing = if (state.executionEditing.isEmpty()) {
-                    ToolFields.fields(settings).associate { it.path to it.value.toString() }
+                    ToolFields.fields(settings, CpuProbe.primeCore()).associate { it.path to it.value.toString() }
                 } else {
                     state.executionEditing
                 },
@@ -127,7 +129,7 @@ class UhidrootViewModel(
     /** 显式保存：先整批校验 4 项，任何空值/越界都拒绝，不悄悄 clamp。 */
     fun onSaveGeneral() {
         val definitions = mutableState.value.executionFields
-            .ifEmpty { ToolFields.fields(repository.settings()) }
+            .ifEmpty { ToolFields.fields(repository.settings(), repository.primeCore()) }
         val editing = mutableState.value.executionEditing
         val values = linkedMapOf<String, Long>()
         for (field in definitions) {
@@ -143,7 +145,7 @@ class UhidrootViewModel(
             values[field.path] = value
         }
         val applied = repository.updateSettings(values)
-        val fields = ToolFields.fields(applied)
+        val fields = ToolFields.fields(applied, repository.primeCore())
         mutableState.update {
             it.copy(
                 executionFields = fields,
@@ -155,7 +157,7 @@ class UhidrootViewModel(
 
     /** 只把草稿换成默认值；点击保存前不写存储。 */
     fun onResetGeneral() {
-        val fields = ToolFields.fields(ToolSettings())
+        val fields = ToolFields.fields(ToolSettings(), repository.primeCore())
         mutableState.update {
             it.copy(
                 executionFields = fields,
@@ -549,7 +551,7 @@ class UhidrootViewModel(
 
     /** 参数页草稿的唯一来源：已保存设置。 */
     private fun resetDraft(): Pair<List<ExecutionFieldValue>, Map<String, String>> {
-        val fields = ToolFields.fields(repository.settings())
+        val fields = ToolFields.fields(repository.settings(), repository.primeCore())
         return fields to fields.associate { field -> field.path to field.value.toString() }
     }
 
