@@ -1,0 +1,16 @@
+# Gradle / Android
+.gradle/
+build/
+app/build/
+local.properties
+.kotlin/
+.idea/
+*.iml
+
+# 签名材料（不要提交）
+*.jks
+*.keystore
+
+# 系统
+.DS_Store
+__pycache__
