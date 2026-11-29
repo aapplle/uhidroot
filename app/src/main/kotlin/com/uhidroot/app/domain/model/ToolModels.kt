@@ -10,13 +10,6 @@ data class ToolSettings(
     val safeMode: Boolean = false,
     /** App 级开关：加载完成后自动执行用户态重启。 */
     val softReboot: Boolean = false,
-    /**
-     * 测试开关：允许在内核家族未真机验证时执行。
-     *
-     * 默认关闭 —— 未验证家族的利用链可能让内核 panic 并自动重启（8g3 实测连崩 5 次）。
-     * 预发布版给测试者用：打开后才能执行，日志里会标注高风险。
-     */
-    val allowUnvalidated: Boolean = false,
     /** 指定要注册的根管理器包名；null = 默认 me.weishu.kernelsu。 */
     val managerPackage: String? = null,
     /** 执行绑定的 CPU 核；-1 = 自动（最高频簇的大核）。 */
