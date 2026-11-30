@@ -38,7 +38,7 @@ object Cve99491Command {
         val b = quote(stageDir)
 
         val sb = StringBuilder(1_024)
-        sb.append("mkdir -p ").append(w).append(" || { echo \"[fail] 工作目录不可创建\"; exit 1; }")
+        sb.append("mkdir -p ").append(w).append(" || { echo \"[fail] mkdir\"; exit 1; }")
         /* 上一次失败可能留下"驻留 holder"进程（abort_armed_and_park 故意让它活着占住槽位）。
          * 它映射着 <workDir>/tool，直接 cp 会得到 Text file busy (ETXTBSY)。
          * 只做 unlink（rm -f）：路径消失后 cp 会创建新 inode，驻留进程继续用旧 inode。
@@ -95,7 +95,7 @@ object Cve99491Command {
         sb.append("else echo \"[done] kernelsu=\$k\"; fi; ")
         sb.append("n=0; while [ \$n -lt 25 ] && [ ! -x /system/bin/su ]; do sleep 1; n=\$((n+1)); done; ")
         sb.append("if [ -x /system/bin/su ]; then echo \"[done] su ready\"; ")
-        sb.append("else echo \"[warn] su not ready (open the manager once)\"; warn=1; fi; ")
+        sb.append("else echo \"[warn] su 未就绪：若管理器里开启了「限制 shell」(shell_su_adb_only)，可能是误报\"; warn=1; fi; ")
         if (settings.softReboot) {
             /* 软重启：ksud 路径随管理器/注入方式不同（实测 rc=126 曾被当成功打印）。
              * 顺序：动态解析 ksud → 失败回退 ctl.restart zygote → 都失败明确 [warn]。
@@ -111,7 +111,7 @@ object Cve99491Command {
             sb.append("echo \"[done] soft-reboot requested via ctl.restart zygote\"; ")
             sb.append("su -c 'setprop ctl.restart zygote'; zrc=\$?; ")
             sb.append("if [ \"\$zrc\" -ne 0 ]; then echo \"[warn] ctl.restart zygote rc=\$zrc\"; warn=1; fi; fi; ")
-            sb.append("else echo \"[warn] soft reboot skipped (no su)\"; warn=1; fi; ")
+            sb.append("else echo \"[warn] su 未就绪：若管理器里开启了「限制 shell」(shell_su_adb_only)，可能是误报\"; warn=1; fi; ")
         }
         sb.append("echo \"[done] soft-reboot requested=").append(settings.softReboot).append("\"; ")
         /* 退出码不再无条件 0：任一可达性目标未达成（模块未加载 / su 未就绪 / 软重启全失败）
