@@ -90,6 +90,7 @@ class UhidrootViewModel(
                 socName = snapshot.socName,
                 safeModeEnabled = snapshot.safeModeEnabled,
                 softRebootEnabled = snapshot.softRebootEnabled,
+                allowUnvalidatedEnabled = snapshot.allowUnvalidatedEnabled,
                 shizukuStatus = snapshot.shizukuStatus,
                 executionRelease = snapshot.kernelRelease,
                 executionHasProfile = hasProfile,
@@ -120,20 +121,6 @@ class UhidrootViewModel(
     }
 
     /* ---- 参数 ---- */
-
-    fun onOpenCpuPicker() {
-        mutableState.update { it.copy(cpuPickerVisible = true) }
-    }
-
-    fun onCloseCpuPicker() {
-        mutableState.update { it.copy(cpuPickerVisible = false) }
-    }
-
-    fun onCpuSelected(core: Int) {
-        mutableState.update { it.copy(cpuPickerVisible = false) }
-        onExecutionFieldChanged(com.uhidroot.app.domain.model.ToolFields.CPU, core.toString())
-        onSaveGeneral()
-    }
 
     fun onExecutionFieldChanged(path: String, value: String) {
         if (!path.startsWith(ToolFields.PREFIX)) return
@@ -192,6 +179,25 @@ class UhidrootViewModel(
     fun toggleSafeMode(enabled: Boolean) {
         repository.setSafeModeEnabled(enabled)
         mutableState.update { it.copy(safeModeEnabled = enabled) }
+    }
+
+    fun onOpenCpuPicker() {
+        mutableState.update { it.copy(cpuPickerVisible = true) }
+    }
+
+    fun onCloseCpuPicker() {
+        mutableState.update { it.copy(cpuPickerVisible = false) }
+    }
+
+    fun onCpuSelected(core: Int) {
+        mutableState.update { it.copy(cpuPickerVisible = false) }
+        onExecutionFieldChanged(com.uhidroot.app.domain.model.ToolFields.CPU, core.toString())
+        onSaveGeneral()
+    }
+
+    fun onAllowUnvalidatedChanged(enabled: Boolean) {
+        mutableState.update { it.copy(allowUnvalidatedEnabled = enabled) }
+        viewModelScope.launch(Dispatchers.IO) { repository.setAllowUnvalidatedEnabled(enabled) }
     }
 
     fun onStatusClick() {

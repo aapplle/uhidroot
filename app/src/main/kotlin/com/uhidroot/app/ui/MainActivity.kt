@@ -140,6 +140,7 @@ private fun UhidrootRoute(
             override fun onParseImage() = viewModel.onParseImage()
             override fun onSafeModeChanged(enabled: Boolean) = viewModel.toggleSafeMode(enabled)
             override fun onSoftRebootChanged(enabled: Boolean) = viewModel.toggleSoftReboot(enabled)
+            override fun onAllowUnvalidatedChanged(enabled: Boolean) = viewModel.onAllowUnvalidatedChanged(enabled)
             override fun onOpenCpuPicker() = viewModel.onOpenCpuPicker()
             override fun onCloseCpuPicker() = viewModel.onCloseCpuPicker()
             override fun onCpuSelected(core: Int) = viewModel.onCpuSelected(core)

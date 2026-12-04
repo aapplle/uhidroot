@@ -46,6 +46,7 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
             socName = resolveSocName(),
             safeModeEnabled = settings.safeMode,
             softRebootEnabled = settings.softReboot,
+            allowUnvalidatedEnabled = settings.allowUnvalidated,
             shizukuStatus = shizuku.status(),
         )
     }
@@ -58,6 +59,10 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
         store.setSoftRebootEnabled(enabled)
     }
 
+
+    override fun setAllowUnvalidatedEnabled(enabled: Boolean) {
+        store.setAllowUnvalidated(enabled)
+    }
 
     override fun primeCore(): Int = CpuProbe.primeCore()
 
@@ -200,7 +205,10 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
     ): ParseImageResult = withContext(Dispatchers.IO) {
         /* 模板：先用兜底档；拿到 release 后由 resolver 换成同内核内置档（单遍，不再重算）。 */
         val fallbackTemplate = store.builtinText()
-        val templateFor: (String) -> String? = { release -> store.builtinMatch(release)?.text }
+        /* L0 精确命中内置档；L1 退到同家族模板（templates/6.1.json 等）。 */
+        val templateFor: (String) -> String? = { release ->
+            store.builtinMatch(release)?.text ?: store.familyTemplate(release)
+        }
         val outcome = try {
             if (file != null) calibRunner.run(file, fallbackTemplate, onLog, templateFor)
             else calibRunner.run(android.net.Uri.parse(requireNotNull(uri)), fallbackTemplate, onLog, templateFor)

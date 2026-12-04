@@ -43,6 +43,7 @@ class ProfileStore(context: Context) {
         cpu = prefs.getInt("exec_cpu", -1),
         safeMode = prefs.getBoolean("safe_mode", false),
         softReboot = prefs.getBoolean("soft_reboot", false),
+        allowUnvalidated = prefs.getBoolean("allow_unvalidated", false),
         managerPackage = prefs.getString("manager_pkg", null)?.takeIf { it.isNotBlank() },
     )
 
@@ -55,6 +56,7 @@ class ProfileStore(context: Context) {
             .putInt("exec_cpu", value.cpu)
             .putBoolean("safe_mode", value.safeMode)
             .putBoolean("soft_reboot", value.softReboot)
+            .putBoolean("allow_unvalidated", value.allowUnvalidated)
             .putString("manager_pkg", value.managerPackage)
             .apply()
     }
@@ -79,6 +81,9 @@ class ProfileStore(context: Context) {
     fun setSoftRebootEnabled(enabled: Boolean): ToolSettings =
         updateSettings { it.copy(softReboot = enabled) }
 
+    fun setAllowUnvalidated(enabled: Boolean): ToolSettings =
+        updateSettings { it.copy(allowUnvalidated = enabled) }
+
     fun setManagerPackage(pkg: String?): ToolSettings =
         updateSettings { it.copy(managerPackage = pkg) }
 
@@ -100,6 +105,12 @@ class ProfileStore(context: Context) {
         }
         prefs.edit().putString("active_profile", target).apply()
         Unit
+    }
+
+    /** 按内核家族取模板（assets/templates/<major.minor>.json）；没有该家族模板时返回 null。 */
+    fun familyTemplate(release: String): String? {
+        val asset = KernelFamily.templateAsset(release) ?: return null
+        return runCatching { app.assets.open(asset).bufferedReader().use { it.readText() } }.getOrNull()
     }
 
     fun builtinText(): String = runCatching {

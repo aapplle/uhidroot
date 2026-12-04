@@ -15,6 +15,7 @@ data class KernelSnapshot(
     val socName: String = "",
     val safeModeEnabled: Boolean = false,
     val softRebootEnabled: Boolean = false,
+    val allowUnvalidatedEnabled: Boolean = false,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_RUNNING,
 )
 

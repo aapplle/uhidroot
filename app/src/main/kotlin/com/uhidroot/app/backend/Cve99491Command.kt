@@ -1,5 +1,7 @@
 package com.uhidroot.app.backend
 
+import com.uhidroot.app.BuildConfig
+
 import com.uhidroot.app.domain.model.ToolSettings
 
 /**
@@ -46,18 +48,36 @@ object Cve99491Command {
         sb.append("; rm -f ").append(w).append("/tool ").append(w).append("/profile.json ").append(w).append("/late-load.sh")
         /* late-load.sh 会把管理器的 libksud.so 拷成 /data/local/tmp/ksud.<pid>（5.2 MB/次）。
          * 它的 EXIT trap 理论上会删，但实测有漏（多次运行攒了 12 个 60 MB）——每次运行前兜底清一次。 */
+        sb.append("; rm -f ").append(w).append("/reclaim-calib")
+        /* 持久化标定档：某次跑出离谱深度（如 3136）后会被后续每次运行读入，
+         * 把喷发量放大到不可控，导致"越跑越失败"且重启/重装都不恢复。 */
         sb.append("; rm -f /data/local/tmp/ksud.* 2>/dev/null")
         sb.append(" && cp ").append(b).append("/tool ").append(w).append("/tool")
         sb.append(" && cp ").append(b).append("/profile.json ").append(w).append("/profile.json")
         sb.append(" && cp ").append(b).append("/late-load.sh ").append(w).append("/late-load.sh")
         sb.append(" && chmod 755 ").append(w).append("/tool ").append(w).append("/late-load.sh")
-        sb.append(" && cd ").append(w).append(" && CVE99491_SPRAY_UDP=1 CVE99491_KEEP_PERMISSIVE=1")
+        sb.append(" && cd ").append(w)
+        /* 内核面包屑：硬复位后 last_kmsg/minidump 里能看到最后一条，弥补 tool.log 被复位截断。
+         * /dev/kmsg 在 shell 域常被 SELinux 拒绝（2>/dev/null 吞掉即可），permissive 后通常可写。 */
+        sb.append(" ; echo \"CVE99491 run-start\" > /dev/kmsg 2>/dev/null")
+        sb.append(" ; ( n=0; while [ \$n -lt 40 ]; do sleep 3; n=\$((n+3)); ")
+        sb.append("echo \"CVE99491 alive \${n}s\" > /dev/kmsg 2>/dev/null; done ) >/dev/null 2>&1 & ")
+        sb.append("echo \$! > /tmp/cve99491-watchdog.pid")
+        sb.append(" ; CVE99491_SPRAY_UDP=1 CVE99491_KEEP_PERMISSIVE=1")
         sb.append(" MGR_PKG=").append(quote(manager))
+        /* 运行指纹：带进 tool.log 首行（版本 + 配置档 sha8）。没有它时，
+         * 现场只能靠 panic 时间硬推 boot↔运行 的对应关系，归因无法闭环。 */
+        sb.append(" CVE99491_RUNMETA=\"ver=")
+            .append(BuildConfig.VERSION_NAME)
+            .append("(")
+            .append(BuildConfig.VERSION_CODE)
+            .append(") prof=\$(sha256sum profile.json 2>/dev/null | cut -c1-8)\"")
         if (settings.safeMode) {
             sb.append(" CVE99491_SHELL_CMD=").append(quote("id; getenforce"))
         } else {
             sb.append(" CVE99491_SHELL_CMD=").append(quote("sh " + workDir + "/late-load.sh"))
         }
+        /* 真正的执行入口：./tool --mode=<mode> --force-fire … */
         sb.append(" ./tool --mode=").append(mode).append(" --force-fire")
         sb.append(" --spray ").append(spray)
         sb.append(" --spread ").append(spread).append(' ').append(window)
@@ -65,6 +85,24 @@ object Cve99491Command {
         if (settings.cpu >= 0) sb.append(" --cpu ").append(settings.cpu.coerceIn(0, 15))
         sb.append(" --profile ./profile.json")
         sb.append("; rc=\$?; echo \"[done] tool rc=\$rc\"; ")
+        sb.append("kill \$(cat /tmp/cve99491-watchdog.pid 2>/dev/null) 2>/dev/null; ")
+        /* 日志导出：测试者常常没有 adb（或每次失败都要先重启才能取日志）。
+         * 这里在 tool 退出的瞬间就把日志复制到 /sdcard/Download/uhidroot/，
+         * 文件管理器即可取用，adb 也能直接 pull 这个目录。 */
+        sb.append("mkdir -p /sdcard/Download/uhidroot 2>/dev/null; ")
+        sb.append("cp ").append(w).append("/tool.log /sdcard/Download/uhidroot/tool-latest.log 2>/dev/null; ")
+        sb.append("cp ").append(w).append("/tool.log /sdcard/Download/uhidroot/tool-\$(date +%m%d-%H%M%S).log 2>/dev/null; ")
+        sb.append("cp ").append(w).append("/late-load.txt /sdcard/Download/uhidroot/late-load-latest.txt 2>/dev/null; ")
+        sb.append("echo \"[log] 已导出到 /sdcard/Download/uhidroot/\"; ")
+        sb.append("echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg 2>/dev/null; ")
+        /* SELinux 自检：armed failure 分支不恢复 selinux_state，会留下 initialized=0，
+         * 表现为系统级 unknown SID 刷屏 → init 设属性失败 → 逐渐黑屏卡死（6.1 现场实测）。 */
+        sb.append("ctx=\$(cat /proc/self/attr/current 2>/dev/null); ")
+        sb.append("se=\$(cat /sys/fs/selinux/enforce 2>/dev/null); ")
+        sb.append("echo \"[sel] enforce=\${se:-?} ctx=\${ctx:-?}\"; warn=0; ")
+        sb.append("case \"\$ctx\" in u:*) ;; *) ")
+        sb.append("echo \"[warn] SELinux 上下文异常（\${ctx:-空}）：本 boot 的 selinux_state 可能未恢复(initialized=0)，")
+        sb.append("请立即重启手机，否则系统会逐渐卡死\"; warn=1;; esac; ")
         /* 失败时可能留下"驻留 holder"（故意占住槽位）。它不该被杀（会踩悬空指针），
          * 但也意味着这颗 boot 不能再跑：提示用户重启。 */
         sb.append("h=''; for p in \$(pidof tool 2>/dev/null); do ")
@@ -74,7 +112,6 @@ object Cve99491Command {
         sb.append("if [ \"\$rc\" -ne 0 ]; then echo \"[fail] exploit exited rc=\$rc\"; exit \"\$rc\"; fi; ")
         /* 已上锁设备：guard 若没被 late-load.sh 卸掉，后续 ksud/管理器进程可能被杀。
          * 这里把它变成可见的未达成项（退出码 4），而不是安静地"完成"。 */
-        sb.append("warn=0; ")
         sb.append("if [ -d /sys/module/oplus_secure_guard_new ] || [ -d /sys/module/oplus_secure_guard ]; then ")
         sb.append("echo \"[warn] oplus_secure_guard 仍在（已上锁设备上可能杀掉后续进程）\"; warn=1; ")
         sb.append("else echo \"[done] guard 已卸载\"; fi; ")
@@ -97,20 +134,23 @@ object Cve99491Command {
         sb.append("if [ -x /system/bin/su ]; then echo \"[done] su ready\"; ")
         sb.append("else echo \"[warn] su 未就绪：若管理器里开启了「限制 shell」(shell_su_adb_only)，可能是误报\"; warn=1; fi; ")
         if (settings.softReboot) {
-            /* 软重启：ksud 路径随管理器/注入方式不同（实测 rc=126 曾被当成功打印）。
-             * 顺序：动态解析 ksud → 失败回退 ctl.restart zygote → 都失败明确 [warn]。
-             * 检查与调用都走 PATH 里的 su，避免"检查 /system/bin/su、调用 su"的不一致。 */
-            sb.append("if command -v su >/dev/null 2>&1; then ")
-            sb.append("K=''; for c in /data/adb/ksu/bin/ksud /data/adb/ksud /data/adb/ksu/ksud; do ")
-            sb.append("[ -x \"\$c\" ] && { K=\"\$c\"; break; }; done; ")
-            sb.append("if [ -z \"\$K\" ]; then K=\$(su -c 'command -v ksud' 2>/dev/null); fi; ")
-            sb.append("sbrc=127; if [ -n \"\$K\" ]; then su -c \"\$K soft-reboot\"; sbrc=\$?; fi; ")
+            /* 软重启必须在 su 域里做：shell 域既 stat 不到 /data/adb，也写不了 ctl.*。
+             * 回归教训：曾把固定的 `su -c '/data/adb/ksu/bin/ksud soft-reboot'` 换成
+             * "先以 shell 身份探测 ksud 路径"，而 shell 对 /data/adb 无权限 → K 永远为空，
+             * 于是每次都退到 setprop 分支，表现为"自动软重启失效"。现在按基线写法来：
+             * 固定路径交给 su 执行，失败再退 setprop。 */
+            sb.append("if [ -f ").append(w).append("/soft-reboot.flag ]; then ")
+            sb.append("echo \"[done] soft reboot already issued by late-load\"; ")
+            sb.append("elif [ -x /system/bin/su ]; then ")
+            sb.append("sbrc=127; K=''; ")
+            sb.append("for c in /data/adb/ksu/bin/ksud /data/adb/ksud; do ")
+            sb.append("su -c \"\$c soft-reboot\" >/dev/null 2>&1; sbrc=\$?; ")
+            sb.append("[ \"\$sbrc\" -eq 0 ] && { K=\$c; break; }; done; ")
             sb.append("if [ \"\$sbrc\" -eq 0 ]; then echo \"[done] soft-reboot rc=0 via \$K\"; ")
             sb.append("else echo \"[warn] ksud soft-reboot failed rc=\$sbrc; fallback ctl.restart zygote\"; ")
-            /* zygote 重启会带走部分服务，echo 可能来不及输出：先落"已请求"，失败再补 warn */
-            sb.append("echo \"[done] soft-reboot requested via ctl.restart zygote\"; ")
             sb.append("su -c 'setprop ctl.restart zygote'; zrc=\$?; ")
-            sb.append("if [ \"\$zrc\" -ne 0 ]; then echo \"[warn] ctl.restart zygote rc=\$zrc\"; warn=1; fi; fi; ")
+            sb.append("if [ \"\$zrc\" -eq 0 ]; then echo \"[done] soft-reboot via ctl.restart zygote\"; ")
+            sb.append("else echo \"[warn] ctl.restart zygote rc=\$zrc\"; warn=1; fi; fi; ")
             sb.append("else echo \"[warn] su 未就绪：若管理器里开启了「限制 shell」(shell_su_adb_only)，可能是误报\"; warn=1; fi; ")
         }
         sb.append("echo \"[done] soft-reboot requested=").append(settings.softReboot).append("\"; ")

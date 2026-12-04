@@ -19,6 +19,40 @@ package com.uhidroot.app.calib
  */
 internal object WacomCalib {
 
+    /**
+     * 与内核**无关**的键：值来自用户态约定、我们自己的缓冲区布局或常量，
+     * 复制到别的内核家族也依然正确。逐条写明理由 —— 不写理由的键不允许进这张表。
+     *
+     *  ksu_*        KernelSU 的安装路径/名称，用户态约定
+     *  pm_*         PackageManager binder 接口常量
+     *  cve          标记串
+     *  selinux_shell_domain  固定为 u:r:shell:s0
+     *  c_off_*      锚点 input_buf 内部的自定义布局（我们自己规定的偏移）
+     *  verified     存档簿记，不参与运行
+     *  spray_*      逐设备实测的喷射几何（经验值，不是结构体偏移；改内核不会自动失效，
+     *               但换设备必须重新标定，故不属于"从 6.6 抄来的结构值"）
+     */
+    val KERNEL_INDEPENDENT: Set<String> = setOf(
+        "cve", "verified", "selinux_shell_domain",
+        "c_off_h", "c_off_p", "c_off_d", "c_off_e", "c_off_scratch",
+        "ksu_workdir", "ksu_manager", "ksu_module_name", "ksu_ksud_name",
+        "ksu_ksud_path", "ksu_ksu_bin_dir", "ksu_modules_dir",
+        "ksu_lib_subpath", "ksu_lib_subpath_v8a", "ksu_manager_apk_root",
+        "pm_service", "pm_interface", "pm_binder_lib", "pm_user_id",
+        "pm_txn_get_package_info", "pm_txn_get_application_info",
+        "spray_len", "spray_count", "spray_skb_req", "spray_burst_step",
+        "spray_burst_min", "spray_pairs", "spray_cpu", "spray_fill",
+        "spray_wait_ms", "spray_spread_ms", "spray_hold_wait_ms",
+        "spray_trigger_rounds", "spray_respray_rounds",
+        /* KCFI typeid 是**函数原型**的哈希（不是内核构建的哈希）：原型不变则跨版本稳定。
+         * 实测 6.1 与 6.6 的 input_handle_event / input_event_fn 两个 typeid 完全相同，
+         * 所以从模板继承是正确的，不属于"抄 6.6"。
+         * input_handle_events_off / input_handler_event_off 走 aliasSoft/offSoft，
+         * 结构体里找不到该字段时（6.12 改名）保留模板值，也属于预期行为。 */
+        "kcfi_handle_events", "kcfi_handler_event",
+        "input_handle_events_off", "input_handler_event_off",
+    )
+
     /** 结果：[json] 是可直接下发的 profile，[problems] 非空即不合格。 */
     data class Built(
         val json: String,
@@ -277,6 +311,21 @@ internal object WacomCalib {
                     notes.add("uhid_device has no struct uhid_event * member; template value kept for uhid_outq_off")
                 }
 
+
+                /* rd_data：UHID_CREATE2 用 kmemdup(rd_data, rd_size) 独立分配的
+                 * 4 KiB 缓冲（内容 100% 由用户的 report descriptor 提供）。
+                 * 把它当伪 cred 的宿主，就不必再用 cred-2 的偏移技巧。 */
+                val rdd = ud.members.firstOrNull { it.name == "rd_data" }
+                    ?: ud.members.firstOrNull { m ->
+                        val pn = btf.pointedName(m.typeId)
+                        pn == "u8" || pn == "unsigned char" || pn == "char"
+                    }
+                if (rdd != null) {
+                    putNum("uhid_rd_data_off", rdd.byteOffset.toLong())
+                } else {
+                    notes.add("uhid_device.rd_data not in BTF; template value kept for uhid_rd_data_off")
+                }
+
                 val worker = ud.members.firstOrNull { m ->
                     val t = btf.strip(m.typeId)
                     t != null && t.kind == 4 && t.name == "work_struct"
@@ -365,11 +414,49 @@ internal object WacomCalib {
 
         /* tool 的配置档校验要求存在 verified 键（缺失会 rc=2："missing profile key: verified"），
          * 它只是"曾在一台真机上跑通"的记录，不参与本 App 的逻辑，也不在界面显示。 */
+
+        /* selinux_restore_value = “把 initialized 字节置 1” 的位掩码，必须随 initialized
+         * 所在的字节偏移走：6.6（initialized=+1）是 0x100；6.1 的 selinux_state 里
+         * +1 是 checkreqprot、initialized 在 +2，所以必须是 0x10000。
+         * 模板里写死 256 会让 6.1 的 initialized 永远为 0 —— 内核随后在
+         * security_context_to_sid_core() 里回退成 SECINITSID_KERNEL，setcon 静默失败
+         * （write 返回长度、attr/current 仍是 kernel）。现场就是这样。 */
+        run {
+            val iniRaw = next["selinux_initialized_off"] ?: old["selinux_initialized_off"]
+            val iniV = iniRaw?.trim()?.toLongOrNull()
+            if (iniV != null && iniV >= 0 && iniV <= 3) {
+                val want = 1L shl (8 * iniV.toInt())
+                val cur = (next["selinux_restore_value"] ?: old["selinux_restore_value"])
+                    ?.trim()?.toLongOrNull()
+                if (cur != want) {
+                    put("selinux_restore_value", want.toString())
+                    notes.add(
+                        "selinux_restore_value realigned " + cur + " -> " + want +
+                            " (initialized is byte " + iniV + " of selinux_state)"
+                    )
+                }
+            }
+        }
+
         next["verified"] = "0"
         val json = render(template, next)
         // 报告「用镜像算出来并写回去的键数」。同一颗内核常常与模板逐字一致，
         // 那也是 60 来个键都重新验过一遍，不能显示成 1。
         val derived = next.size
+        /* 内核独立化：列出**没有**从本内核派生、仍由模板提供的键。
+         * 这些是"跑错档"的温床（历史上 6.12/6.18 的整个模板就是 6.6 的克隆）。
+         * 现在只报告；等白名单（内核无关键）建立后再升级为硬失败。 */
+        run {
+            val fromTemplate = (entries(template).map { it.key }.toSet() - next.keys) - KERNEL_INDEPENDENT
+            /* 硬失败：任何"内核相关却仍由模板兜底"的键都不允许通过。
+             * 这正是"跑错档"的根源（历史上 6.12/6.18 整份模板都是 6.6 的克隆）。 */
+            if (fromTemplate.isNotEmpty())
+                problems.add("kernel-dependent keys not derived from this kernel: " +
+                    fromTemplate.sorted().joinToString(","))
+            else
+                notes.add("all kernel-dependent keys derived (" + KERNEL_INDEPENDENT.size +
+                    " keys are kernel-independent by design)")
+        }
         var changed = 0
         for ((k, v) in next) if (old[k] != v) changed++
         val merged = ArrayList<String>(problems)
@@ -526,6 +613,21 @@ internal object WacomCalib {
         val enf = need("selinux_enforcing_off")
         val ini = need("selinux_initialized_off")
         if (enf < 0 || enf > ini || ini >= 4) p.add("selinux enforcing/initialized offsets look wrong")
+        /* 内核家族断言：v6.4 移除了 checkreqprot，initialized 由 +2 前移到 +1。
+         * 两者对不上说明这份档是从别的家族抄来的（历史上 templates/6.12、6.18）
+         * 或没按本内核重标定 —— 直接用会写错字节。 */
+        run {
+            val rel = unquote(m["release"] ?: "")
+            val parts = rel.substringBefore('-').split('.')
+            val kmaj = parts.getOrNull(0)?.toIntOrNull()
+            val kmin = parts.getOrNull(1)?.toIntOrNull()
+
+            if (kmaj != null && kmin != null) {
+                val want = if (kmaj < 6 || (kmaj == 6 && kmin < 4)) 2L else 1L
+                if (ini != want)
+                    p.add("selinux_initialized_off must be " + want + " for " + rel + " (got " + ini + ")")
+            }
+        }
 
         // cap 位图必须与 cap_last_cap 自洽
         val last = need("cap_last_cap")

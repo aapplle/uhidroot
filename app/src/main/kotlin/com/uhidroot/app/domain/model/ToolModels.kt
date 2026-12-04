@@ -10,6 +10,20 @@ data class ToolSettings(
     val safeMode: Boolean = false,
     /** App 级开关：加载完成后自动执行用户态重启。 */
     val softReboot: Boolean = false,
+    /**
+     * 测试开关：允许在内核家族未真机验证时执行。
+     *
+     * 默认关闭 —— 未验证家族的利用链可能让内核 panic 并自动重启（8g3 实测连崩 5 次）。
+     * 预发布版给测试者用：打开后才能执行，日志里会标注高风险。
+     */
+    val allowUnvalidated: Boolean = false,
+    /**
+     * 实验开关：跳过 setcon，直接在 permissive 下 exec sh。
+     *
+     * 6.1 现场实测：swap 成功后 setcon 报 EFAULT，进程停在 kernel 域，
+     * 随后走 armed failure 退出且未恢复 selinux_state → 系统进入"无策略"状态并卡死。
+     * 打开后用 skip-setcon 路径完成链路（不切换域）。
+     */
     /** 指定要注册的根管理器包名；null = 默认 me.weishu.kernelsu。 */
     val managerPackage: String? = null,
     /** 执行绑定的 CPU 核；-1 = 自动（最高频簇的大核）。 */

@@ -174,3 +174,12 @@ if [ -z "$(ls /system/bin/su 2>/dev/null)" ]; then
 fi
 log "[+] su=$(ls -l /system/bin/su 2>/dev/null | head -1)"
 sync
+
+# ---- 修复被 root 进程创建/改写而落成 unlabeled 的 App 数据文件 ----
+# 当 selinux_state.initialized=0（策略被视为未加载）时，以 root 创建的文件拿不到 SID，
+# 会落成 u:object_r:unlabeled:s0，重启也不恢复（label 持久化在磁盘上）。
+# 一加12 上曾因此让 contacts2.db-shm/-wal 变 unlabeled，导致拨号与骚扰拦截闪退。
+for _p in /data/data/com.android.providers.contacts /data/data/com.android.providers.telephony; do
+    [ -d "$_p" ] || continue
+    if restorecon -R "$_p" 2>/dev/null; then log "[*] restorecon: $_p"; fi
+done

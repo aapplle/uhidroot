@@ -36,21 +36,25 @@ class Cve99491Backend(
     }
 
     /**
-     * 资源写进 App 外部私有目录（shell 可读）。
+     * 资源暂存：优先写 App 外部私有目录（shell 可读）；拿不到（刚重启未解锁、存储未挂载、
+     * 多用户/隔离存储异常等）时，退化为经 Shizuku 把字节流直接写进 /data/local/tmp。
      *
-     * filesDir 是 0700 的应用私有目录，Shizuku 的 shell（uid 2000）读不到，
-     * 所以外部目录拿不到时直接报错，绝不静默回退到一个后续 cp 必然失败的位置。
+     * filesDir 是 0700 的应用私有目录，Shizuku 的 shell（uid 2000）读不到，不能作为暂存位置。
      */
-    private fun stage(onLog: (String) -> Unit): String? {
+    private fun stage(onLog: (String) -> Unit, svc: IShizukuService): String? {
         val dir = context.getExternalFilesDir(null)
-        if (dir == null) {
-            onLog("<s> error: 外部私有目录不可用（无法让 shell 读取 tool）")
-            return null
+        if (dir != null && (dir.exists() || dir.mkdirs())) {
+            if (stageToExternal(dir, onLog)) return dir.absolutePath
+            onLog("<w> 外部私有目录写入失败，改用 /data/local/tmp 暂存")
+        } else {
+            onLog("<w> 外部私有目录不可用（storage=" +
+                runCatching { android.os.Environment.getExternalStorageState() }.getOrDefault("?") +
+                "），改用 /data/local/tmp 暂存")
         }
-        if (!dir.exists() && !dir.mkdirs()) {
-            onLog("<s> error: 无法创建暂存目录 " + dir.absolutePath)
-            return null
-        }
+        return stageViaShell(svc, onLog)
+    }
+
+    private fun stageToExternal(dir: File, onLog: (String) -> Unit): Boolean {
         for (name in ASSETS) {
             val out = File(dir, name)
             val ok = runCatching {
@@ -62,6 +66,42 @@ class Cve99491Backend(
             }.isSuccess
             if (!ok) {
                 onLog("<s> error: 无法写入暂存文件 " + name)
+                return false
+            }
+        }
+        val activeText = store.activeText()
+        if (activeText.isBlank()) {
+            onLog("<s> error: 当前配置档为空")
+            return false
+        }
+        val ok = runCatching { File(dir, "profile.json").writeText(activeText) }.isSuccess
+        if (!ok) {
+            onLog("<s> error: 无法写入 profile.json")
+            return false
+        }
+        logProfile(activeText, onLog)
+        return true
+    }
+
+    /** 经 Shizuku 的 shell 把资源流式写进 WORK_DIR/.stage，完全不依赖外部存储。 */
+    private fun stageViaShell(svc: IShizukuService, onLog: (String) -> Unit): String? {
+        val dir = Cve99491Command.WORK_DIR + "/.stage"
+        for (name in ASSETS) {
+            val bytes = runCatching { context.assets.open(name).use { it.readBytes() } }.getOrNull()
+            if (bytes == null) {
+                onLog("<s> error: 无法读取内置资源 " + name)
+                return null
+            }
+            val mode = if (name == "tool" || name.endsWith(".sh")) "755" else "644"
+            val cmd = "mkdir -p " + dir + " && cat > " + dir + "/" + name +
+                " && chmod " + mode + " " + dir + "/" + name
+            val ok = runCatching {
+                val process = svc.newProcess(arrayOf("/system/bin/sh", "-c", cmd), null, null)
+                android.os.ParcelFileDescriptor.AutoCloseOutputStream(process.outputStream).use { it.write(bytes) }
+                process.waitFor() == 0
+            }.getOrDefault(false)
+            if (!ok) {
+                onLog("<s> error: 无法经 shell 暂存 " + name)
                 return null
             }
         }
@@ -70,13 +110,22 @@ class Cve99491Backend(
             onLog("<s> error: 当前配置档为空")
             return null
         }
-        val activeProfile = File(dir, "profile.json")
-        val ok = runCatching { activeProfile.writeText(activeText) }.isSuccess
+        val cmd = "mkdir -p " + dir + " && cat > " + dir + "/profile.json" +
+            " && chmod 644 " + dir + "/profile.json"
+        val ok = runCatching {
+            val process = svc.newProcess(arrayOf("/system/bin/sh", "-c", cmd), null, null)
+            android.os.ParcelFileDescriptor.AutoCloseOutputStream(process.outputStream).use { it.write(activeText.toByteArray()) }
+            process.waitFor() == 0
+        }.getOrDefault(false)
         if (!ok) {
-            onLog("<s> error: 无法写入 profile.json")
+            onLog("<s> error: 无法经 shell 暂存 profile.json")
             return null
         }
-        activeProfile.setReadable(true, false)
+        logProfile(activeText, onLog)
+        return dir
+    }
+
+    private fun logProfile(activeText: String, onLog: (String) -> Unit) {
         val release = runCatching {
             org.json.JSONObject(activeText).optString("release", "?")
         }.getOrDefault("?")
@@ -86,7 +135,6 @@ class Cve99491Backend(
             .joinToString("") { "%02x".format(it) }
         onLog("<s> 配置档：" + store.activeName())
         onLog("<s>   内核：" + release + "  sha256:" + digest + "  " + activeText.length + " 字节")
-        return dir.absolutePath
     }
 
     suspend fun run(uiLog: (String) -> Unit): Int = withContext(Dispatchers.IO) {
@@ -141,15 +189,31 @@ class Cve99491Backend(
                 return@withContext 3
             }
 
-            val base = stage(onLog)
-            if (base == null) {
-                onLog("<s> error: 暂存目录不可写")
-                return@withContext 1
+            /* 内核家族未经真机验证时拒绝执行：模板只能保证"出档"，不能保证利用链成立。
+             * 8g3（6.1）在测试机上就是这样连崩 5 次（每次都自动重启）。 */
+            if (!KernelFamily.isValidated(runningRelease) && !store.settings().allowUnvalidated) {
+                val fam = KernelFamily.of(runningRelease) ?: "未知"
+                onLog("<s> error: 内核系列 " + fam + " 未经真机验证，已阻止执行")
+                onLog("<i> 该系列的利用链尚未在真机上跑通，执行可能导致内核 panic 与设备自动重启")
+                onLog("<i> 已真机验证的系列：" + KernelFamily.VALIDATED.joinToString("、"))
+                onLog("<i> 测试者可在「未验证内核」开关打开后继续（可能导致设备重启）")
+                return@withContext 5
             }
+            if (!KernelFamily.isValidated(runningRelease)) {
+                onLog("<w> 高风险：内核系列 " + (KernelFamily.of(runningRelease) ?: "?") +
+                    " 未经真机验证，已按你的设置继续执行")
+                onLog("<w> 若设备自动重启，请重启后再抓 /sys/fs/pstore/console-ramoops 反馈")
+            }
+
             val svc = runCatching { IShizukuService.Stub.asInterface(Shizuku.getBinder()) }
                 .getOrNull()
             if (svc == null) {
                 onLog("<s> error: Shizuku binder 为空")
+                return@withContext 1
+            }
+            val base = stage(onLog, svc)
+            if (base == null) {
+                onLog("<s> error: 暂存目录不可写（外部目录与 /data/local/tmp 均失败）")
                 return@withContext 1
             }
             onLog("<i> 配置档来源：" + store.activeSourceLabel())

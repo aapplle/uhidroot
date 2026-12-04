@@ -103,5 +103,6 @@
   "ksu_ksu_bin_dir": "/data/adb/ksu/bin",
   "ksu_modules_dir": "/data/adb/modules",
   "ksu_lib_subpath": "lib/arm64/libksud.so",
-  "ksu_lib_subpath_v8a": "lib/arm64-v8a/libksud.so"
+  "ksu_lib_subpath_v8a": "lib/arm64-v8a/libksud.so",
+  "uhid_rd_data_off": 56
 }

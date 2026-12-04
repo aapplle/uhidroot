@@ -111,6 +111,7 @@ data class UhidrootUiState(
     val safeModeEnabled: Boolean = false,
     /** App 级开关：加载后自动用户态重启。 */
     val softRebootEnabled: Boolean = false,
+    val allowUnvalidatedEnabled: Boolean = false,
     val executionSheetVisible: Boolean = false,
     val executionSheetDismissible: Boolean = false,
     /** 对话框的完整状态。旧实现用 7 个字段 + DialogType 描述同一个对话框。 */
@@ -181,6 +182,10 @@ interface UhidrootActions {
 
     /** App 级开关：加载后自动用户态重启。 */
     fun onSoftRebootChanged(enabled: Boolean)
+
+    /** 实验：跳过 setcon（6.1 现场用）。 */
+
+    fun onAllowUnvalidatedChanged(enabled: Boolean)
     fun onOpenCpuPicker()
 
     fun onCloseCpuPicker()
@@ -799,11 +804,18 @@ private fun ControlPanel(
                 title = stringResource(R.string.soft_reboot_label),
                 summary = stringResource(R.string.soft_reboot_summary),
             )
+            /* 执行核：与界面参考实现一致，默认落在最高频簇的大核，可手动切换。 */
             ArrowPreference(
                 title = stringResource(R.string.cpu_label),
                 summary = state.cpuOptions.firstOrNull { it.first == state.cpuCore }?.second
                     ?: stringResource(R.string.cpu_summary_auto),
                 onClick = actions::onOpenCpuPicker,
+            )
+            SwitchPreference(
+                checked = state.allowUnvalidatedEnabled,
+                onCheckedChange = actions::onAllowUnvalidatedChanged,
+                title = stringResource(R.string.allow_unvalidated_label),
+                summary = stringResource(R.string.allow_unvalidated_summary),
             )
             /* Shizuku 是唯一执行路径，不能「关闭」；这里只显示状态，点按去授权/启动。 */
             ArrowPreference(
