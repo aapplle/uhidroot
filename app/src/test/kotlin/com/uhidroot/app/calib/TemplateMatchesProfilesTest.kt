@@ -54,8 +54,10 @@ class TemplateMatchesProfilesTest {
             val fam = tf.name.removeSuffix(".json")
             val tpl = readJson(tf)
             val profiles = all.filter { (it["release"] ?: "").startsWith(fam + ".") }
-            /* 6.1/6.6 是全量标定（107 / 23 个 build）；6.18 目前只有 PYB110 的
-             * 2 个 build（g7fcbff / gf957acc），所以门槛按家族区分。
+            /* 门槛按家族的实际 build 覆盖区分：
+             *   6.1  = 107 个 build、6.6 = 23 个 build（全量标定）→ 10
+             *   6.12 = 10 个 build（6.12.23/.38/.58/.69 四个 minor）→ 10
+             *   6.18 = 2 个 build（PYB110 g7fcbff / gf957acc）→ 2
              * 阈值仍要求"至少 2 个互相印证"，避免单个档自证。 */
             val minProfiles = if (fam == "6.18") 2 else 10
             assertTrue(

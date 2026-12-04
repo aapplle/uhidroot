@@ -64,7 +64,20 @@ internal object WacomCalib {
      * |---|---|---|
      * | 6.1.118-g1b63040d0a34 | 0xc9803d90 (3380624784) | 0xf756b983 (4149655939) |
      * | 6.6.118-g9bc34d5b0c79 | 0xc9803d90 (3380624784) | 0xf756b983 (4149655939) |
+     * | 6.12.23 / .38 / .58 / .69 | 0xb87c5ccb (3095157963) | 0x76675260 (1986482784) |
      * | 6.18.21-g7fcbffcad3e1 | 0xb87c5ccb (3095157963) | 0x76675260 (1986482784) |
+     *
+     * 6.12 四个 minor（23/38/58/69，各取一个 build 反汇编）给出**同一对**值，
+     * 且与 6.18 相同 —— 这两代的 `input_pass_values` /
+     * `input_handle_events_default` 调用点形态逐字节同构：
+     *
+     *     ldr x8, [x0, #0x28]        ; handle->handle_events
+     *     ldur w16, [x8, #-0x4]
+     *     movk w17, #0x5ccb / #0xb87c, lsl #16   -> 0xb87c5ccb
+     *
+     *     ldr w3, [x20, #0x4]         ; handler->event 的参数装载
+     *     ldur w16, [x8, #-0x4]
+     *     movk w17, #0x5260 / #0x7667, lsl #16   -> 0x76675260
      *
      * 6.18 的两个值与 Yunnijian 的实测档逐字一致（其 6.18.21 档
      * kcfi_handle_events=3095157963 / kcfi_handler_event=1986482784），并且
@@ -91,6 +104,7 @@ internal object WacomCalib {
         // family -> (kcfi_handle_events, kcfi_handler_event)
         "6.1" to (0xc9803d90L to 0xf756b983L),
         "6.6" to (0xc9803d90L to 0xf756b983L),
+        "6.12" to (0xb87c5ccbL to 0x76675260L),
         "6.18" to (0xb87c5ccbL to 0x76675260L),
     )
 
