@@ -26,7 +26,7 @@
 | 键 | 6.6 模板 | 6.1 模板 | 依据 |
 |---|---|---|---|
 | `cred_req` | 184 | **176** | 上游 `CRED_REQ 0xb0`；本内核 BTF `sizeof(cred)=176` 一致 |
-| `spray_len` | 1584 | **1664** | UDP 喷射：payload 1664 + 48 字节 UDP 头 = 1712 ≥ `input_dev_size`；**6.1 的 `input_dev_size` 是 **1608**（6.6 是 1632）|
+| `spray_len` | 1584 | **1584**（曾错写为 1664）| UDP 喷射必须同时满足两条：① `spray_len + 48 ≥ input_dev_size`（1608）② skb 数据区 `align64(len+32) + 384 ≤ 2048` 才能落 kmalloc-2k。1664 让数据区达 2112 字节 → 全落 kmalloc-4k，reclaim 永远 miss（PJX110 实测 `own2k=0 own4k=65`）。可行窗口 1560..1632，取 1584 |
 | `selinux_initialized_off` | 1 | **2** | 6.1 的 `selinux_state` 有 `checkreqprot`(1)，`initialized` 落在 2；模板值 1 在 6.1 上指向 checkreqprot |
 | `selinux_enforcing_off` | 0 | 0 | 6.1 与 6.6 一致 |
 | `c_off_h/p/d/e/scratch/fake` | 512/640/768/2400/2560/3002 | **保持不变** | 这是 payload 内布局，不随内核变；上游 5.15 的 512/584/642/762/1200/2048 与我方校验规则冲突（region overlap），不采用 |
@@ -53,3 +53,36 @@
 - **`input_dev_size` 就是 1608**（6.6 是 1632）；我在 2026-12 的一次"勘误"里曾错写成 1632，现回正 —— 107 份 6.1 内置档与模板全部是 1608。
 - **KCFI 两个哈希与 6.6 相同**，原因是它们哈希的是函数原型而非内核构建。
 - 以上均由 `TemplateMatchesProfilesTest` 锁定，模板再被覆盖成 6.6 的值会导致测试失败。
+
+## 勘误：spray_len 1664 是错的（2026-12-04，PJX110 6.1.118 实测）
+
+6.1 档的 `spray_len` 曾被改成 **1664**，理由只验了「payload + 48 ≥ input_dev_size」。
+但 UDP spray 的 skb 数据区尺寸是：
+
+    SKB_DATA_ALIGN(spray_len + 4 ipopt + 8 udp + 20 ip) + SKB_DATA_ALIGN(sizeof(skb_shared_info))
+
+6.1/6.6 arm64 的 `sizeof(skb_shared_info)` = **384**（由实测边界反解：6.6 的 1584 落 2k、
+6.1 的 1664 落 4k）。于是：
+
+| spray_len | align64(len+32) | + 384 | cache | 结果 |
+|---|---|---|---|---|
+| 1584 | 1664 | **2048** | kmalloc-2k | ✓ |
+| 1664 | 1728 | **2112** | kmalloc-4k | ✗ |
+
+**现场证据**（PJX110 / 6.1.118，诊断包实测）：
+
+    freescan found=2 hit=0 samepage=2 own=196 own2k=0 own4k=65
+
+`own2k=0` —— spray 一个都没落进 kmalloc-2k；`own4k=65` —— 全落 4k。
+被释放的 `input_dev`（kmalloc-2k）永远填不上 → `hit=0` → `bootstrap fire failed`。
+
+6.6 上同一行是 `own2k=64 own4k=1`，所以 6.6 从未暴露这个问题。
+
+**修法**：6.1 的 `spray_len` 改回 **1584**（108 个档 + 模板），并把约束 ② 加进
+`WacomCalib.validate()` —— 现在 `spray_len=1664` 会被直接判不合格：
+
+    ! spray_len 1664 puts the skb data area at 2112 bytes (kmalloc-4k); the reclaim
+      needs kmalloc-2k, so it can never hit the freed input_dev slot
+      (max spray_len for kmalloc-2k is 1632)
+
+**注意**：这条约束对所有家族都适用。6.1 的可行窗口是 1560..1632，6.6 是 1584..1632。

@@ -748,6 +748,26 @@ internal object WacomCalib {
         if (udpSpray) {
             /* UDP 模式：payload 把 spray_len 当作 UDP 包长，48 字节头之后才放 input_dev。 */
             if (sprayLen + 48 < devSize) p.add("spray_len + 48 must be at least input_dev_size (UDP spray)")
+            /* 约束 B：skb 数据区必须落进 kmalloc-2k，否则 spray 永远填不满被释放的
+             * input_dev 槽位。分配尺寸 =
+             *     SKB_DATA_ALIGN(spray_len + 4 ipopt + 8 udp + 20 ip) + SKB_DATA_ALIGN(sizeof(skb_shared_info))
+             * 6.1/6.6 arm64 的 sizeof(skb_shared_info) = 384（由实测边界反解：6.6 的
+             * spray_len=1584 落 2k，6.1 的 1664 落 4k）。
+             *
+             * 6.1 的档曾只验约束 A（1664+48=1712 >= 1608）而漏了这条，于是
+             * 1712 对齐后 + 384 = 2112 > 2048，65/65 个 skb 全落 kmalloc-4k，
+             * reclaim 永远 miss（PJX110 6.1.118 实测 own2k=0 own4k=65）。 */
+            val skbData = (((sprayLen + 32 + 63) / 64) * 64) + 384
+            if (skbData > 2048) {
+                val cls = if (skbData <= 4096) "kmalloc-4k" else "a larger cache"
+                val maxLen = 2048 - 384 - 32
+                p.add(
+                    "spray_len " + sprayLen + " puts the skb data area at " + skbData +
+                        " bytes (" + cls + "); the reclaim needs kmalloc-2k, so it can never" +
+                        " hit the freed input_dev slot (max spray_len for kmalloc-2k is " +
+                        maxLen + ")",
+                )
+            }
         } else if (sprayLen < devSize) {
             p.add("spray_len must be at least input_dev_size")
         }

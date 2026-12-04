@@ -1595,7 +1595,21 @@ static void build_chain_payload_ex(unsigned char *buf, unsigned long long base,
     unsigned char *h = buf + C_OFF_H;
     put64(h + IH_DEV_OFF, da);               /* handle->dev = D */
     put64(h + IH_HANDLER_OFF, pa);           /* handle->handler = P */
-    put64(h + IH_EVENTS_OFF, SYM_IHE_DEFAULT + slide); /* handle_events */
+    /* handle_events only exists from 6.12 on (input_handle grew a
+     * handle_events member at +40; 6.1/6.6 have no such member and
+     * input_pass_values there calls handler->events / handler->event
+     * instead -- verified by disassembly: 6.1 reads handle->handler(+32)
+     * then handler->events(+16)/event(+8), never handle+0).
+     *
+     * On 6.1/6.6 the profile carries input_handle_events_off = 0, so
+     * writing unconditionally would store the function pointer over
+     * handle->private (+0).  The kernel never reads that field on the
+     * chain path, so it was harmless -- but it is also pointless, and a
+     * store into a field the kernel does own is exactly the kind of thing
+     * that turns into a crash the day some other path starts reading it.
+     * Skip the store when the offset is the 0 placeholder. */
+    if (IH_EVENTS_OFF != 0)
+        put64(h + IH_EVENTS_OFF, SYM_IHE_DEFAULT + slide); /* handle_events */
     put64(buf + C_OFF_P + IHANDLER_EVENT_OFF,
           SYM_INJECT_EVENT + slide);           /* handler->event */
     unsigned char *dv = buf + C_OFF_D;

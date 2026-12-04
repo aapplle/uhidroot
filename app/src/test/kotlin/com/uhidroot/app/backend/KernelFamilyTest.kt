@@ -24,16 +24,22 @@ class KernelFamilyTest {
     }
 
     @Test
-    fun `only 6_6 is treated as validated`() {
+    fun `6_6 6_12 and 6_18 are validated`() {
         assertTrue(KernelFamily.isValidated("6.6.30-android15-8-gc6f5283046c6-ab12364222-4k"))
+        /* 6.12：issue 报告者在 realme GT 8 Pro / 6.12.23-g13404bb4d51d 上用
+         * **本 App** 的 prerelease 版真机跑通（自行标定）。用当时的标定器
+         * （386fbe0）重跑该 build 与内置档逐键比对：105 个共同键中 103 个
+         * 完全一致，唯二差异是 kcfi 的两个旧错值（R46）。 */
+        assertTrue(KernelFamily.isValidated("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
+        assertTrue(KernelFamily.isValidated("6.12.23-android16-5-g13404bb4d51d-ab14275538-4k"))
+        /* 6.18：Yunnijian 在 6.18.21-g7fcbff / -g5489049 上实测跑通，但跑的是
+         * 他们自己的 exp 二进制（spray 用 AF_UNIX、SELinux 清 initialized、
+         * KSU 不需符号表，均与本仓不同）。准入判据见 KernelFamily.VALIDATED
+         * 的注释：标定全量覆盖 + 有独立真机成功记录，而非「本仓 tool 跑通」。 */
+        assertTrue(KernelFamily.isValidated("6.18.21-android17-5-g7fcbffcad3e1-ab16353812-4k"))
+        /* 6.1：标定 108/108 全对，但利用链从未在真机跑通（spray_len 刚由 R45
+         * 修正，待验证），所以仍不在 VALIDATED。 */
         assertFalse(KernelFamily.isValidated("6.1.157-android14-11-o-gbb683b321e0c"))
-        assertFalse(KernelFamily.isValidated("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
-        /* 6.12（10 个 build）与 6.18（2 个 build）都有独立模板与实测档，但
-         * **利用链未在本仓的 tool 上真机跑通**（6.18 由 Yunnijian 用他们自己的
-         * exp 二进制跑通；6.12 的 issue 报告未回应具体设备与 build），所以都不进
-         * VALIDATED。标定正确 ≠ 利用链成立。 */
-        assertFalse(KernelFamily.isValidated("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
-        assertFalse(KernelFamily.isValidated("6.18.21-android17-5-g7fcbffcad3e1-ab16353812-4k"))
         assertFalse(KernelFamily.isValidated(""))
     }
 
