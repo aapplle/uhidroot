@@ -25,7 +25,7 @@ object KernelFamily {
      * 历史上 6.12/6.18 的模板就是 6.6 的逐字克隆，选中即等于用错的偏移去打新内核。
      * 没有独立模板的家族返回 null，调用方必须拒绝而不是静默回退。
      */
-    val TEMPLATE_FAMILIES: Set<String> = setOf("6.1", "6.6")
+    val TEMPLATE_FAMILIES: Set<String> = setOf("6.1", "6.6", "6.18")
 
     /** 模板资产名：templates/<family>.json；无独立模板时返回 null。 */
     fun templateAsset(release: String): String? =

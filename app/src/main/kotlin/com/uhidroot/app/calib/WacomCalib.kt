@@ -44,14 +44,65 @@ internal object WacomCalib {
         "spray_burst_min", "spray_pairs", "spray_cpu", "spray_fill",
         "spray_wait_ms", "spray_spread_ms", "spray_hold_wait_ms",
         "spray_trigger_rounds", "spray_respray_rounds",
-        /* KCFI typeid 是**函数原型**的哈希（不是内核构建的哈希）：原型不变则跨版本稳定。
-         * 实测 6.1 与 6.6 的 input_handle_event / input_event_fn 两个 typeid 完全相同，
-         * 所以从模板继承是正确的，不属于"抄 6.6"。
-         * input_handle_events_off / input_handler_event_off 走 aliasSoft/offSoft，
+        /* input_handle_events_off / input_handler_event_off 走 aliasSoft/offSoft，
          * 结构体里找不到该字段时（6.12 改名）保留模板值，也属于预期行为。 */
-        "kcfi_handle_events", "kcfi_handler_event",
         "input_handle_events_off", "input_handler_event_off",
     )
+
+    /**
+     * KCFI typeid —— **必须按内核实测，不能从模板继承**。
+     *
+     * 旧注释断言"KCFI typeid 是函数原型的哈希，原型不变则跨版本稳定，6.1 与 6.6
+     * 实测相同，所以从模板继承正确"。前半句对，后半句的推论错：原型不变只保证
+     * **同一原型**的哈希稳定，而 6.18 的 input 子系统重构了调用链，函数原型本身
+     * 变了。
+     *
+     * 反汇编实测（llvm-objdump，序列为 ldur w16,[x8,#-4] / movk w17,#lo /
+     * movk w17,#hi,lsl #16 / cmp / brk #0x8228）：
+     *
+     * | 内核 | kcfi_handle_events | kcfi_handler_event |
+     * |---|---|---|
+     * | 6.1.118-g1b63040d0a34 | 0xc9803d90 (3380624784) | 0xf756b983 (4149655939) |
+     * | 6.6.118-g9bc34d5b0c79 | 0xc9803d90 (3380624784) | 0xf756b983 (4149655939) |
+     * | 6.18.21-g7fcbffcad3e1 | 0xb87c5ccb (3095157963) | 0x76675260 (1986482784) |
+     *
+     * 6.18 的两个值与 Yunnijian 的实测档逐字一致（其 6.18.21 档
+     * kcfi_handle_events=3095157963 / kcfi_handler_event=1986482784），并且
+     * 0xb87c5ccb 作为字面量出现在 input_handle_events_default 之前的 4 字节
+     * （0xe1e108: b87c5ccb），交叉印证。
+     *
+     * 6.1/6.6 的归属依据调用点形态（与 6.18 同构）：
+     *
+     * - `kcfi_handle_events` = `input_pass_values` 里 `handle->handle_events`
+     *   那次间接调用（6.1 @0x5a10d4：紧跟 `ldr x8,[xN,#0x28]` 之后、`blr x8` 之前）。
+     * - `kcfi_handler_event` = `input_handle_events_default` 里
+     *   `handler->event` 那次（6.1 @0x5a114c：紧跟 `ldr x9,[x28,#0x8]`、
+     *   参数从 `ldrh w1/w2` + `ldr w3` 装载，与 6.18 @0xe1e158 同构）。
+     *
+     * **注意 6.6 模板原值 `kcfi_handle_events=3915957743 (0xe968c5ef)` 在
+     * 6.1/6.6/6.18 三代反汇编里都不存在** —— 它是错的，标定器现在按实测覆盖。
+     * `kcfi_handler_event=4149655939 (0xf756b983)` 则三代里 6.1/6.6 都有
+     * （6.1 共 8 处、6.6 共 2 处），是对的。
+     *
+     * 注意：tool 目前只把这两个键解析进结构体、**不参与任何逻辑**，所以写错不会
+     * 让 6.6 崩。但 6.12/6.18 一旦启用 KCFI 校验的链，它们就是硬约束。
+     */
+    val KCFI_BY_FAMILY: Map<String, Pair<Long, Long>> = mapOf(
+        // family -> (kcfi_handle_events, kcfi_handler_event)
+        "6.1" to (0xc9803d90L to 0xf756b983L),
+        "6.6" to (0xc9803d90L to 0xf756b983L),
+        "6.18" to (0xb87c5ccbL to 0x76675260L),
+    )
+
+    /** 由 release 取内核家族（"6.18.21-android17-…" → "6.18"）。 */
+    private fun familyOf(release: String): String? {
+        val ver = release.substringBefore('-')
+        val parts = ver.split('.')
+        if (parts.size < 2) return null
+        val maj = parts[0].toIntOrNull() ?: return null
+        val min = parts[1].toIntOrNull() ?: return null
+        return "$maj.$min"
+    }
 
     /** 结果：[json] 是可直接下发的 profile，[problems] 非空即不合格。 */
     data class Built(
@@ -151,11 +202,23 @@ internal object WacomCalib {
         } else {
             putStr("release", release)
             putStr("label", "in-app " + release.take(64))
-            val templateRelease = old["release"]?.let { unquote(it) }
-            if (templateRelease != null && templateRelease != release) {
+            /* KCFI typeid 按家族取实测值（见 [KCFI_BY_FAMILY]）。旧实现只在
+             * release 与模板不同时打一条"从模板继承，请自行核对"的 note —— 那正是
+             * 6.18 会拿到 6.6 typeid 的原因。 */
+            val fam = familyOf(release)
+            val kcfi = KCFI_BY_FAMILY[fam]
+            if (kcfi != null) {
+                putNum("kcfi_handle_events", kcfi.first)
+                putNum("kcfi_handler_event", kcfi.second)
                 notes.add(
-                    "kcfi_handle_events / kcfi_handler_event are inherited from the template; " +
-                        "verify them against the new kernel if indirect calls are rejected",
+                    "kcfi typeids set from the measured " + fam +
+                        " table (handle_events=" + kcfi.first +
+                        ", handler_event=" + kcfi.second + ")",
+                )
+            } else {
+                problems.add(
+                    "no measured KCFI typeids for kernel family " + (fam ?: "?") +
+                        "; add them to KCFI_BY_FAMILY from a disassembly of " + release,
                 )
             }
         }
@@ -406,10 +469,13 @@ internal object WacomCalib {
         val fakeV = fakeRaw?.trim()?.toLongOrNull()
         if (doffV != null && fakeV != null) {
             val fixed = fakeV + (8 - (doffV + fakeV) % 8) % 8
-            if (fixed != fakeV) {
-                put("c_off_fake", fixed.toString())
+            /* Always put, even when unchanged: the "derived from this kernel"
+             * audit below treats a key missing from [next] as "still provided by
+             * the template", and a correctly-aligned template value would then be
+             * reported as an un-derived kernel-dependent key. */
+            put("c_off_fake", fixed.toString())
+            if (fixed != fakeV)
                 notes.add("c_off_fake realigned from " + fakeV + " to " + fixed)
-            }
         }
 
         /* tool 的配置档校验要求存在 verified 键（缺失会 rc=2："missing profile key: verified"），
@@ -428,8 +494,9 @@ internal object WacomCalib {
                 val want = 1L shl (8 * iniV.toInt())
                 val cur = (next["selinux_restore_value"] ?: old["selinux_restore_value"])
                     ?.trim()?.toLongOrNull()
+                /* Always put: see the c_off_fake comment. */
+                put("selinux_restore_value", want.toString())
                 if (cur != want) {
-                    put("selinux_restore_value", want.toString())
                     notes.add(
                         "selinux_restore_value realigned " + cur + " -> " + want +
                             " (initialized is byte " + iniV + " of selinux_state)"

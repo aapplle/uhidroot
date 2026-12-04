@@ -54,7 +54,14 @@ class TemplateMatchesProfilesTest {
             val fam = tf.name.removeSuffix(".json")
             val tpl = readJson(tf)
             val profiles = all.filter { (it["release"] ?: "").startsWith(fam + ".") }
-            assertTrue(fam + " 缺少同家族内置档", profiles.size > 10)
+            /* 6.1/6.6 是全量标定（107 / 23 个 build）；6.18 目前只有 PYB110 的
+             * 2 个 build（g7fcbff / gf957acc），所以门槛按家族区分。
+             * 阈值仍要求"至少 2 个互相印证"，避免单个档自证。 */
+            val minProfiles = if (fam == "6.18") 2 else 10
+            assertTrue(
+                fam + " 缺少同家族内置档（需要 >= " + minProfiles + "，实际 " + profiles.size + "）",
+                profiles.size >= minProfiles,
+            )
             for (k in keys) {
                 val want = profiles.map { it[k] }.distinct()
                 assertEquals(fam + " 内置档里 " + k + " 不唯一: " + want, 1, want.size)
