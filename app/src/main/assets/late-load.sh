@@ -40,12 +40,20 @@ trap 'cleanup; exit 1' INT TERM HUP
 log "=== $(date) ==="
 log "[id] $(id 2>&1 | head -1) attr=$(cat /proc/self/attr/current 2>/dev/null) enforce=$(getenforce 2>/dev/null)"
 
-# ---- stay permissive: the exploit restores the bitfield "initialized" bit
-# through a kernel write, so re-assert enforcing=0 through selinuxfs here.
+# ---- SELinux: READ ONLY.  This script used to be a second writer of
+# /sys/fs/selinux/enforce ("re-assert permissive"), which raced the tool's own
+# restore: it could either fail (needs SECURITY__SETENFORCE, which a kernel-SID
+# process may not have) or, worse, push the device back to permissive AFTER
+# the tool had deliberately restored enforcing=1.
+#
+# The tool is the single writer of the policy head.  If enforce is not
+# Permissive here, that is a fact to report, not something to paper over: the
+# kernel-side permissive window is the tool's job and it is already open when
+# a successful run reaches this script.
 if [ "$(getenforce 2>/dev/null)" != "Permissive" ]; then
-    echo 0 > /sys/fs/selinux/enforce 2>/dev/null && log "[*] re-assert permissive (selinuxfs)"
+    log "[!] enforce=$(getenforce 2>/dev/null): tool left the policy enforcing; NOT re-asserting (single writer)"
 fi
-log "[*] enforce=$(getenforce 2>/dev/null)"
+log "[*] enforce=$(getenforce 2>/dev/null) (read-only here)"
 
 # ---- kmi, e.g. 6.6.118-android15-8-g... -> android15-6.6
 REL=$(uname -r)
