@@ -18,7 +18,7 @@
   "cred_req": 184,
   "cred_bytes": 184,
   "uhid_waitq_self": 4472,
-  "kcfi_handle_events": 3915957743,
+  "kcfi_handle_events": 3380624784,
   "kcfi_handler_event": 4149655939,
   "rq_off_curr": 2728,
   "rq_off_idle": 2736,
