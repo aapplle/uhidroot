@@ -62,7 +62,9 @@ object Cve99491Command {
         sb.append(" ; echo \"CVE99491 run-start\" > /dev/kmsg 2>/dev/null")
         sb.append(" ; ( n=0; while [ \$n -lt 40 ]; do sleep 3; n=\$((n+3)); ")
         sb.append("echo \"CVE99491 alive \${n}s\" > /dev/kmsg 2>/dev/null; done ) >/dev/null 2>&1 & ")
-        sb.append("echo \$! > /tmp/cve99491-watchdog.pid")
+        /* pid 文件放 workdir 而不是 /tmp：/data/local/tmp 是 shell 可写的共享目录，
+         * 别的进程可以覆盖这个 pid，随后 kill $(cat ...) 会杀掉别人的进程。 */
+        sb.append("echo \$! > ").append(w).append("/watchdog.pid")
         sb.append(" ; CVE99491_SPRAY_UDP=1 CVE99491_KEEP_PERMISSIVE=1")
         sb.append(" MGR_PKG=").append(quote(manager))
         /* 运行指纹：带进 tool.log 首行（版本 + 配置档 sha8）。没有它时，
@@ -85,7 +87,7 @@ object Cve99491Command {
         if (settings.cpu >= 0) sb.append(" --cpu ").append(settings.cpu.coerceIn(0, 15))
         sb.append(" --profile ./profile.json")
         sb.append("; rc=\$?; echo \"[done] tool rc=\$rc\"; ")
-        sb.append("kill \$(cat /tmp/cve99491-watchdog.pid 2>/dev/null) 2>/dev/null; ")
+        sb.append("kill \$(cat ").append(w).append("/watchdog.pid 2>/dev/null) 2>/dev/null; ")
         /* 日志导出：测试者常常没有 adb（或每次失败都要先重启才能取日志）。
          * 这里在 tool 退出的瞬间就把日志复制到 /sdcard/Download/uhidroot/，
          * 文件管理器即可取用，adb 也能直接 pull 这个目录。 */
@@ -100,6 +102,11 @@ object Cve99491Command {
         sb.append("ctx=\$(cat /proc/self/attr/current 2>/dev/null); ")
         sb.append("se=\$(cat /sys/fs/selinux/enforce 2>/dev/null); ")
         sb.append("echo \"[sel] enforce=\${se:-?} ctx=\${ctx:-?}\"; warn=0; ")
+        /* 成功路径恒设 CVE99491_KEEP_PERMISSIVE=1：late-load 需要 permissive 窗口，
+         * 所以跑完设备就是 Permissive，重启才恢复 Enforcing。此前 UI 从未告知，
+         * 用户看到 getenforce=Permissive 会以为是提权失败或系统异常。 */
+        sb.append("if [ \"\${se:-1}\" = 0 ]; then ")
+        sb.append("echo \"[i] SELinux 当前为 Permissive（late-load 需要，重启后恢复 Enforcing）\"; fi; ")
         sb.append("case \"\$ctx\" in u:*) ;; *) ")
         sb.append("echo \"[warn] SELinux 上下文异常（\${ctx:-空}）：本 boot 的 selinux_state 可能未恢复(initialized=0)，")
         sb.append("请立即重启手机，否则系统会逐渐卡死\"; warn=1;; esac; ")

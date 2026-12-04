@@ -32,7 +32,11 @@ class CommandGuardTest {
     fun `breadcrumbs and watchdog are always present`() {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings())
         assertTrue(cmd.contains("CVE99491 run-start"))
-        assertTrue(cmd.contains("cve99491-watchdog.pid"))
+        /* U9：pid 文件从共享的 /tmp 移到 tool 自己的 workdir，避免被别的进程
+         * 覆盖后 kill 到别人的进程。断言跟着改，但仍然要求"看门狗 pid 文件
+         * 必须在 workdir 下"——放回 /tmp 就等于把 U9 修的问题放回来。 */
+        assertTrue(cmd.contains("/watchdog.pid"))
+        assertFalse(cmd.contains("/tmp/cve99491-watchdog.pid"))
         assertTrue(cmd.contains("CVE99491 alive"))
         assertTrue(cmd.contains("CVE99491 tool-exit rc="))
     }

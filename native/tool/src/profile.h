@@ -69,7 +69,9 @@ struct cve99491_profile {
     unsigned int uhid_input_buf_data_off;
     unsigned int uhid_waitq_head_off;
     unsigned int uhid_outq_off;
-    unsigned int uhid_rd_data_off;   /* UHID_CREATE2 的 kmemdup 缓冲（A″ 宿主） */
+    unsigned int uhid_rd_data_off;   /* UHID_CREATE2 的 kmemdup 缓冲（A″ 宿主）；
+                                        * rd_host_hunt 已剔除，tool 不再读它，
+                                        * 保留只为不破坏 143 个内置档的格式。 */
     unsigned int uhid_worker_off;
     unsigned int uhid_worker_func_off;
     unsigned int uhid_serial_read_base_off;
@@ -126,8 +128,8 @@ struct cve99491_profile {
     unsigned long long cap_full_mask;
 
     /* Spray geometry/defaults (CLI overrides count/spread/cpu).
-     * burst_min is calibrated with `tool reclaim-probe`, not derived from
-     * BTF; skb_req is ALIGN(spray_len,64)+ALIGN(sizeof(skb_shared_info),64)
+     * burst_min comes from field calibration, not derived from BTF;
+     * skb_req is ALIGN(spray_len,64)+ALIGN(sizeof(skb_shared_info),64)
      * and lets the tracefs oracle match skb data allocations only. */
     unsigned int spray_pairs;
     unsigned int spray_len;

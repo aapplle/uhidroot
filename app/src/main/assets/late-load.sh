@@ -157,23 +157,48 @@ _SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 # 属于未声明的副作用，这里改为显式判定。
 _self_start=$(awk '{print $22}' /proc/$$/stat 2>/dev/null)
 log "[*] self_start=$_self_start（本次运行 holder 判定基线）"
-_h=""
-for _q in $(pidof tool 2>/dev/null); do
-    [ "$(readlink /proc/$_q/exe 2>/dev/null)" = "$_SELFDIR/tool" ] || continue
-    _q_start=$(awk '{print $22}' /proc/$_q/stat 2>/dev/null)
-    if [ -n "$_self_start" ] && [ -n "$_q_start" ] && [ "$_q_start" -lt "$_self_start" ]; then
-        log "[!] 跳过历史 holder $_q（非本次运行启动，不杀）"
-        continue
-    fi
-    _h="$_h $_q"
-done
-for _p in $_h; do
-    case " $_ancestors " in
-        *" $_p "*) continue ;;
-    esac
-    kill -9 "$_p" 2>/dev/null && log "[*] killed holder $_p"
-done
-log "[*] holders now: $(pidof tool 2>/dev/null)"
+# 判据不可用时必须 fail-safe：self_start 为空会让下面的"跳过历史 holder"恒假，
+# 于是连上一次 abort 留下的 PARKED holder 也会被 kill（踩悬空指针 -> panic）。
+if [ -z "$_self_start" ]; then
+    log "[!] self_start 读取失败：保留全部 holder，不杀（重启后回收）"
+    _h=""
+    _skip_all=1
+fi
+# 杀 holder 之前必须确认 outq 已经 disarm：holder 持有 anchor/pad fd，outq[0] 若仍指向
+# 内核对象，关闭 fd 会让 uhid_char_release() 对它 kfree()（实测导致 panic）。
+# tool 在 disarm 成功时打印 "[+] outq disarmed"；没有这行说明 disarm 没跑到或失败了，
+# 此时 holder 必须留着占住槽位，等重启回收。
+_disarmed=0
+# 判据不能用 tool.log：plog() 以 O_APPEND 打开且从不截断，上一个 boot 成功运行
+# 留下的 "outq disarmed" 会永久留在文件里，于是任何"exec 了 shell 但没走到
+# disarm"的路径都会被历史记录放行。改用每次运行唯一的标记文件：tool 在启动时
+# 删除它，只有 disarm 真正成功才重新写出来。
+_DISARM_MARK="$(dirname "$OUT")/DISARMED"
+if [ -f "$_DISARM_MARK" ]; then
+    _disarmed=1
+fi
+if [ "$_disarmed" != 1 ] || [ -n "$_skip_all" ]; then
+    log "[!] 不杀 holder（disarmed=$_disarmed self_start=$_self_start）：重启后回收"
+    log "[*] holders now: $(pidof tool 2>/dev/null)"
+else
+    _h=""
+    for _q in $(pidof tool 2>/dev/null); do
+        [ "$(readlink /proc/$_q/exe 2>/dev/null)" = "$_SELFDIR/tool" ] || continue
+        _q_start=$(awk '{print $22}' /proc/$_q/stat 2>/dev/null)
+        if [ -n "$_self_start" ] && [ -n "$_q_start" ] && [ "$_q_start" -lt "$_self_start" ]; then
+            log "[!] 跳过历史 holder $_q（非本次运行启动，不杀）"
+            continue
+        fi
+        _h="$_h $_q"
+    done
+    for _p in $_h; do
+        case " $_ancestors " in
+            *" $_p "*) continue ;;
+        esac
+        kill -9 "$_p" 2>/dev/null && log "[*] killed holder $_p"
+    done
+    log "[*] holders now: $(pidof tool 2>/dev/null)"
+fi
 
 log "[+] modules=$(grep -c "^kernelsu " /proc/modules 2>/dev/null) enforce=$(getenforce 2>/dev/null) panic_on_oops=$(cat /proc/sys/kernel/panic_on_oops 2>/dev/null)"
 if [ -z "$(ls /system/bin/su 2>/dev/null)" ]; then
