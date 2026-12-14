@@ -59,7 +59,9 @@ object Cve99491Command {
         sb.append("; rm -f ").append(w).append("/reclaim-calib")
         /* late-load.sh 会把管理器的 libksud.so 拷成 /data/local/tmp/ksud.<pid>（5.2 MB/次）。
          * 它的 EXIT trap 理论上会删，但实测有漏（多次运行攒了 12 个 60 MB）——每次运行前兜底清一次。 */
-        sb.append("; rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* /data/adb/uhidroot-ksud.* 2>/dev/null")
+        /* /data/adb is root-only: as the Shizuku shell (uid 2000) rm returns EACCES
+         * (exit 1).  This cleanup is best-effort and must never break the && stage chain. */
+        sb.append("; rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* /data/adb/uhidroot-ksud.* 2>/dev/null || true")
         sb.append(" && cp ").append(b).append("/tool ").append(w).append("/tool")
         sb.append(" && cp ").append(b).append("/profile.json ").append(w).append("/profile.json")
         sb.append(" && cp ").append(b).append("/late-load.sh ").append(w).append("/late-load.sh")
