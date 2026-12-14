@@ -9,6 +9,7 @@ import com.uhidroot.app.domain.model.ToolSettings
 import com.uhidroot.app.domain.model.ParseImageResult
 import com.uhidroot.app.domain.repository.UhidrootRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -104,6 +105,18 @@ class UhidrootViewModelTest {
         assertEquals(0, repository.writeCalls)
     }
 
+    @Test
+    fun `rename target is cleared when dialog closes or OTA dialog opens`() {
+        viewModel.onUserProfileRename("a.json")
+        assertEquals("a.json", viewModel.state.value.userProfileRenameTarget)
+        viewModel.onDialogDismiss()
+        assertNull(viewModel.state.value.userProfileRenameTarget)
+
+        viewModel.onUserProfileRename("b.json")
+        viewModel.onParseOta()
+        assertNull(viewModel.state.value.userProfileRenameTarget)
+    }
+
     private class FakeRepository : UhidrootRepository {
         var settings = ToolSettings()
         var writeCalls = 0
@@ -120,8 +133,6 @@ class UhidrootViewModelTest {
         override fun setSafeModeEnabled(enabled: Boolean) {
             settings = settings.copy(safeMode = enabled)
         }
-
-        override fun setAllowUnvalidatedEnabled(enabled: Boolean) { }
 
         override fun primeCore(): Int = 0
 

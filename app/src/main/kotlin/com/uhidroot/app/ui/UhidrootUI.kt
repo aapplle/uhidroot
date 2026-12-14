@@ -68,7 +68,6 @@ import com.uhidroot.app.domain.model.ShizukuStatus
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -93,7 +92,6 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -111,7 +109,6 @@ data class UhidrootUiState(
     val safeModeEnabled: Boolean = false,
     /** App 级开关：加载后自动用户态重启。 */
     val softRebootEnabled: Boolean = false,
-    val allowUnvalidatedEnabled: Boolean = false,
     val executionSheetVisible: Boolean = false,
     val executionSheetDismissible: Boolean = false,
     /** 对话框的完整状态。旧实现用 7 个字段 + DialogType 描述同一个对话框。 */
@@ -183,9 +180,6 @@ interface UhidrootActions {
     /** App 级开关：加载后自动用户态重启。 */
     fun onSoftRebootChanged(enabled: Boolean)
 
-    /** 实验：跳过 setcon（6.1 现场用）。 */
-
-    fun onAllowUnvalidatedChanged(enabled: Boolean)
     fun onOpenCpuPicker()
 
     fun onCloseCpuPicker()
@@ -811,12 +805,6 @@ private fun ControlPanel(
                     ?: stringResource(R.string.cpu_summary_auto),
                 onClick = actions::onOpenCpuPicker,
             )
-            SwitchPreference(
-                checked = state.allowUnvalidatedEnabled,
-                onCheckedChange = actions::onAllowUnvalidatedChanged,
-                title = stringResource(R.string.allow_unvalidated_label),
-                summary = stringResource(R.string.allow_unvalidated_summary),
-            )
             /* Shizuku 是唯一执行路径，不能「关闭」；这里只显示状态，点按去授权/启动。 */
             ArrowPreference(
                 title = stringResource(R.string.shizuku_label),
@@ -1005,41 +993,25 @@ internal fun ExecutionEditor(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         for (field in state.executionFields) {
-            if (field.path == com.uhidroot.app.domain.model.ToolFields.CPU) continue
+            if (field.path == ToolFields.CPU) continue
             val text = state.executionEditing[field.path] ?: field.value.toString()
             val title = fieldLabel(field.path, field.path.substringAfterLast('.'))
-            if (field.path == ToolFields.MODE) {
-                /* 模式是枚举：下拉选择，避免输入 99 被后端钳成 2 但界面仍显示 99。 */
-                val selected = text.trim().toIntOrNull()
-                    ?.coerceIn(0, ToolFields.Modes.lastIndex) ?: 0
-                OverlaySpinnerPreference(
-                    items = ToolFields.Modes.map { DropdownItem(text = it) },
-                    selectedIndex = selected,
-                    title = title,
-                    summary = ToolFields.Modes.getOrNull(selected),
-                    onSelectedIndexChange = { index ->
-                        actions.onExecutionFieldChanged(field.path, index.toString())
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                val number = text.trim().toLongOrNull()
-                val invalid = number == null ||
-                    (field.minValue != null && number < field.minValue) ||
-                    (field.maxValue != null && number > field.maxValue)
-                TextField(
-                    value = text,
-                    onValueChange = { value -> actions.onExecutionFieldChanged(field.path, value) },
-                    label = title,
-                    colors = if (invalid) {
-                        TextFieldDefaults.textFieldColors(labelColor = FieldErrorHighlight)
-                    } else {
-                        TextFieldDefaults.textFieldColors()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-            }
+            val number = text.trim().toLongOrNull()
+            val invalid = number == null ||
+                (field.minValue != null && number < field.minValue) ||
+                (field.maxValue != null && number > field.maxValue)
+            TextField(
+                value = text,
+                onValueChange = { value -> actions.onExecutionFieldChanged(field.path, value) },
+                label = title,
+                colors = if (invalid) {
+                    TextFieldDefaults.textFieldColors(labelColor = FieldErrorHighlight)
+                } else {
+                    TextFieldDefaults.textFieldColors()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
         }
     }
 }

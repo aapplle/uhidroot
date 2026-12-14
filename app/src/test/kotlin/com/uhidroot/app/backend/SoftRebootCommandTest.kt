@@ -22,10 +22,12 @@ class SoftRebootCommandTest {
     }
 
     @Test
-    fun `soft reboot keeps ctl restart fallback and flag dedupe`() {
+    fun `soft reboot keeps ctl restart fallback and ignores stale flag`() {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings(softReboot = true))
         assertTrue(cmd.contains("ctl.restart zygote"))
-        assertTrue(cmd.contains("soft-reboot.flag"))
+        /* soft-reboot.flag 没有任何生产者，不能作为“已软重启”的跳过依据；只在启动清理里删除陈旧标记。 */
+        assertFalse(cmd.contains("already issued by late-load"))
+        assertTrue(cmd.contains("rm -f '/data/local/tmp/cve99491'/soft-reboot.flag"))
     }
 
     @Test

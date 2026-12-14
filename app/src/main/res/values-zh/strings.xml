@@ -62,7 +62,6 @@
     <string name="parameters_summary">加载配置与参数覆盖</string>
     <string name="override_summary">调整全局工具参数（对所有配置档生效）</string>
     <string name="override_export">导出配置</string>
-    <string name="profile_revert">回退编辑</string>
     <string name="load_builtin_summary">选择一个内置配置作为来源</string>
     <string name="load_builtin_auto">自动匹配（当前设备）</string>
     <string name="load_config_title">加载配置</string>
@@ -97,7 +96,6 @@
     <string name="field_spray">喷射数量（--spray）</string>
     <string name="field_spread_count">喷射次数（--spread N）</string>
     <string name="field_spread_window">喷射时间窗（--spread N ms）</string>
-    <string name="field_mode">模式</string>
     <string name="about_upstream_source">利用链来源（CVE-2026-99491）</string>
     <string name="about_fork_notice">本构建是 CVE-2026-99491 分支：利用链与原生载荷来自 woshigenm/CVE-2026-99491（5.15 参考实现）；界面与架构基于 YuKongA/ghostlock-app（Apache-2.0），执行后端、标定与配置格式为本项目自有实现。</string>
     <string name="action_save_parameters">保存参数</string>
@@ -109,10 +107,6 @@
     <string name="builtin_miss_hint">当前档与本机内核不一致：执行会被拒绝，请先解析一次 boot.img 或切回正确档</string>
     <string name="builtin_source_label">当前配置档：%1$s</string>
     <string name="builtin_unavailable_hint">本机内核没有内置档，切回后会被拒绝；请先解析一次 boot.img</string>
-    <string name="skip_setcon_label">跳过 setcon（6.1 实验）</string>
-    <string name="skip_setcon_summary">提权成功后不切换 SELinux 域，直接在 permissive 下执行；6.1 上 setcon 报 EFAULT 时打开</string>
-    <string name="allow_unvalidated_label">允许在未验证内核上执行（测试用）</string>
-    <string name="allow_unvalidated_summary">内核系列未经真机验证时默认拒绝执行；打开后可继续，但可能导致内核 panic 并自动重启</string>
     <string name="cpu_label">执行核心</string>
     <string name="cpu_summary_auto">自动（最高频簇）</string>
     <string name="cpu_picker_title">选择执行核心</string>

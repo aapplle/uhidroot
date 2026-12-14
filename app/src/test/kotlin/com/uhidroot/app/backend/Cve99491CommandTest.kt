@@ -59,6 +59,11 @@ class Cve99491CommandTest {
         /* 拷贝仍然是 && 串联：任何一步失败都不会带着旧 tool 继续跑 */
         assertTrue(cmd.contains("&& cp '/data/local/tmp/stage'/tool"))
         assertTrue(cmd.contains("&& chmod 755"))
+        /* 前置链失败必须立即退出，不能继续启动看门狗或在错误 cwd 执行 ./tool */
+        assertTrue(cmd.contains("|| { echo \"[fail] stage\"; exit 1; }"))
+        assertTrue(cmd.contains("|| { echo \"[fail] stage files missing or unreadable\"; exit 1; }"))
+        assertTrue(cmd.indexOf("[fail] stage") < cmd.indexOf("CVE99491 run-start"))
+        assertTrue(cmd.indexOf("stage files missing") < cmd.indexOf("CVE99491 run-start"))
     }
 
     @Test
@@ -95,14 +100,38 @@ class Cve99491CommandTest {
     fun `command is valid POSIX shell`() {
         val sh = java.io.File("/bin/sh")
         org.junit.Assume.assumeTrue(sh.canExecute())
-        val script = java.io.File.createTempFile("cve99491-cmd", ".sh").apply {
-            writeText(command(ToolSettings(softReboot = true)))
-            deleteOnExit()
+        for (settings in listOf(ToolSettings(softReboot = true), ToolSettings(safeMode = true, softReboot = true))) {
+            val script = java.io.File.createTempFile("cve99491-cmd", ".sh").apply {
+                writeText(command(settings))
+                deleteOnExit()
+            }
+            val p = ProcessBuilder("/bin/sh", "-n", script.absolutePath).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            assertEquals("shell 语法错误: " + out, 0, p.exitValue())
         }
-        val p = ProcessBuilder("/bin/sh", "-n", script.absolutePath).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        p.waitFor()
-        assertEquals("shell 语法错误: " + out, 0, p.exitValue())
+    }
+
+    @Test
+    fun `cpu pinning validates against online cpus`() {
+        val outOfRange = runCatching {
+            Cve99491Command.build("/data/app/x", ToolSettings(cpu = 16))
+        }.exceptionOrNull()
+        assertTrue(outOfRange is IllegalArgumentException)
+        val offline = runCatching {
+            Cve99491Command.build(
+                "/data/app/x",
+                ToolSettings(cpu = 9),
+                onlineCpus = listOf(0, 1, 2, 3, 7),
+            )
+        }.exceptionOrNull()
+        assertTrue(offline is IllegalArgumentException)
+        val high = Cve99491Command.build(
+            "/data/app/x",
+            ToolSettings(cpu = 17),
+            onlineCpus = (0..17).toList(),
+        )
+        assertTrue(high.contains("--cpu 17"))
     }
 
     @Test

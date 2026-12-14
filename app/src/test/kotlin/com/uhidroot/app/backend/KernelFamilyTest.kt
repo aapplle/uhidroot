@@ -12,8 +12,8 @@ class KernelFamilyTest {
     @Test
     fun `parses major minor from release`() {
         assertEquals("6.6", KernelFamily.of("6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k"))
-        assertEquals("6.1", KernelFamily.of("6.1.157-android14-11-o-gbb683b321e0c"))
         assertEquals("6.12", KernelFamily.of("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
+        assertEquals("6.18", KernelFamily.of("6.18.21-android17-5-g7fcbffcad3e1-ab16353812-4k"))
     }
 
     @Test
@@ -24,33 +24,39 @@ class KernelFamilyTest {
     }
 
     @Test
+    fun `family sets only contain the supported families`() {
+        assertEquals(setOf("6.6", "6.12", "6.18"), KernelFamily.TEMPLATE_FAMILIES)
+        assertEquals(setOf("6.6", "6.12", "6.18"), KernelFamily.VALIDATED)
+    }
+
+    @Test
     fun `6_6 6_12 and 6_18 are validated`() {
         assertTrue(KernelFamily.isValidated("6.6.30-android15-8-gc6f5283046c6-ab12364222-4k"))
         /* 6.12：issue 报告者在 realme GT 8 Pro / 6.12.23-g13404bb4d51d 上用
-         * **本 App** 的 prerelease 版真机跑通（自行标定）。用当时的标定器
-         * （386fbe0）重跑该 build 与内置档逐键比对：105 个共同键中 103 个
-         * 完全一致，唯二差异是 kcfi 的两个旧错值（R46）。 */
+         * 本 App 的 prerelease 版真机跑通（自行标定）；用当时的标定器重跑该 build
+         * 与内置档逐键比对，除 kcfi 的两个旧错值（R46）外一致。 */
         assertTrue(KernelFamily.isValidated("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
         assertTrue(KernelFamily.isValidated("6.12.23-android16-5-g13404bb4d51d-ab14275538-4k"))
         /* 6.18：Yunnijian 在 6.18.21-g7fcbff / -g5489049 上实测跑通，但跑的是
          * 他们自己的 exp 二进制（spray 用 AF_UNIX、SELinux 清 initialized、
-         * KSU 不需符号表，均与本仓不同）。准入判据见 KernelFamily.VALIDATED
-         * 的注释：标定全量覆盖 + 有独立真机成功记录，而非「本仓 tool 跑通」。 */
+         * KSU 不需符号表，均与本仓不同）。 */
         assertTrue(KernelFamily.isValidated("6.18.21-android17-5-g7fcbffcad3e1-ab16353812-4k"))
-        /* 6.1：标定 108/108 全对，但利用链从未在真机跑通（spray_len 刚由 R45
-         * 修正，待验证），所以仍不在 VALIDATED。 */
+        /* 6.1 与旧内核不在支持范围：一律拒绝。 */
         assertFalse(KernelFamily.isValidated("6.1.157-android14-11-o-gbb683b321e0c"))
+        assertFalse(KernelFamily.isValidated("5.15.148-android13-8-g000000000000"))
         assertFalse(KernelFamily.isValidated(""))
     }
 
     @Test
     fun `template asset follows the family`() {
-        assertEquals("templates/6.1.json", KernelFamily.templateAsset("6.1.157-android14-11-o-gbb683b321e0c"))
+        /* 6.1 不再有模板资产。 */
+        assertNull(KernelFamily.templateAsset("6.1.157-android14-11-o-gbb683b321e0c"))
         assertEquals("templates/6.6.json", KernelFamily.templateAsset("6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k"))
         /* 6.12（10 个 build，四个 minor）与 6.18（PYB110 2 个 build）都已用各自
          * 的 boot.img 独立标定出模板，不再是 6.6 的克隆。 */
         assertEquals("templates/6.12.json", KernelFamily.templateAsset("6.12.69-android16-6-g5fd39602326e-ab16372235-4k"))
         assertEquals("templates/6.18.json", KernelFamily.templateAsset("6.18.21-android17-5-g7fcbffcad3e1-ab16353812-4k"))
+        assertNull(KernelFamily.templateAsset("5.15.148-android13-8-g000000000000"))
         assertNull(KernelFamily.templateAsset(""))
     }
 

@@ -3,6 +3,7 @@ package com.uhidroot.app.backend
 import android.app.Application
 import com.uhidroot.app.domain.model.ToolFields
 import com.uhidroot.app.domain.model.ImportResult
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,9 +52,51 @@ class ProfileStoreTest {
 
     @Test
     fun `import rejects non-numeric geometry`() {
-        val bad = """{"spray_len":"abc","input_dev_size":1632,"cred_bytes":136,"uhid_input_buf_data_off":86,"c_off_fake":3000,"c_off_scratch":0}"""
+        val bad = """{"spray_len":"abc","input_dev_size":1632,"cred_bytes":184,"uhid_input_buf_data_off":86,"c_off_fake":3000,"c_off_scratch":0}"""
         val result = store.import("bad", bad)
         assertTrue(result is ImportResult.Failed)
+    }
+
+    @Test
+    fun `import rejects profiles missing required keys`() {
+        val base = store.builtinText()
+        val required = listOf(
+            "verified", "label", "cred_site_low21", "cred_req",
+            "rq_off_curr", "rq_off_idle", "ts_off_cred", "ts_off_real_cred", "ts_off_comm",
+            "uhid_input_buf_data_off", "absinfo_size", "input_handler_event_off",
+            "spray_count", "spray_spread_ms", "uhid_rd_data_off",
+        )
+        for (key in required) {
+            val json = JSONObject(base).apply { remove(key) }.toString()
+            val result = store.import("missing-" + key, json)
+            assertTrue("缺少 " + key + " 应被拒绝", result is ImportResult.Failed)
+            val reason = (result as ImportResult.Failed).reason
+            assertTrue("拒绝原因应指出 " + key + "：" + reason, reason.contains(key))
+        }
+    }
+
+    @Test
+    fun `import rejects duplicate profile keys`() {
+        val text = store.builtinText().replaceFirst("\"format\": 1,", "\"format\": 1,\n  \"format\": 1,")
+        val result = store.import("dup", text)
+        assertTrue("重复键应被拒绝", result is ImportResult.Failed)
+        assertTrue((result as ImportResult.Failed).reason.contains("duplicate profile key"))
+    }
+
+    @Test
+    fun `stale preference keys are cleaned on init`() {
+        val prefs = app.getSharedPreferences("uhidroot_prefs", 0)
+        prefs.edit()
+            .putString("mode", "real_cred")
+            .putBoolean("allow_unvalidated", true)
+            .putBoolean("kill_holder", true)
+            .commit()
+        val fresh = ProfileStore(app)
+        val cleaned = app.getSharedPreferences("uhidroot_prefs", 0)
+        assertFalse("旧键 mode 应被清理", cleaned.contains("mode"))
+        assertFalse("旧键 allow_unvalidated 应被清理", cleaned.contains("allow_unvalidated"))
+        assertFalse("旧键 kill_holder 应被清理", cleaned.contains("kill_holder"))
+        assertEquals(4096, fresh.settings().spray)
     }
 
     @Test

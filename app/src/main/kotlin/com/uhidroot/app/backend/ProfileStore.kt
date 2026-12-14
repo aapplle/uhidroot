@@ -11,7 +11,8 @@ import java.io.File
 
 /**
  * 参数与配置档的存储：参数放 SharedPreferences，配置档放 filesDir/profiles/。
- * 内置档来自 assets/profile.json，导入档为用户粘贴或导入的 JSON。
+ * 内置档来自 assets/profiles/index.json 索引及对应文件（assets/profile.json 是未命中时的兜底模板），
+ * 导入档为用户粘贴或导入的 JSON。
  */
 class ProfileStore(context: Context) {
 
@@ -22,12 +23,15 @@ class ProfileStore(context: Context) {
     /** 所有设置读写共用同一把锁：防止整份设置回写覆盖刚切换的开关。 */
     private val settingsLock = Any()
 
+    /** 内存快照：避免 UI 主线程每次读取/保存都再读 SharedPreferences；写入后同步更新。 */
+    private var cachedSettings: ToolSettings? = null
+
     /** active_profile 的检查、回退与选择共用一把锁，避免回退覆盖刚做出的选择。 */
     private val activeLock = Any()
 
     init {
         /* 旧版本遗留的键（已不再使用）：一次性清掉，避免配置文件里残留无效项。 */
-        val stale = listOf("kill_holder", "cpu", "panic_off")
+        val stale = listOf("kill_holder", "cpu", "panic_off", "mode", "allow_unvalidated")
         if (stale.any { prefs.contains(it) }) {
             prefs.edit().apply { stale.forEach { remove(it) } }.apply()
         }
@@ -35,28 +39,30 @@ class ProfileStore(context: Context) {
 
     fun settings(): ToolSettings = synchronized(settingsLock) { readSettingsLocked() }
 
-    private fun readSettingsLocked(): ToolSettings = ToolSettings(
-        spray = prefs.getInt("spray", 4096),
-        spreadCount = prefs.getInt("spread_count", 4096),
-        spreadWindowMs = prefs.getInt("spread_window", 300),
-        mode = prefs.getString("mode", "real_cred") ?: "real_cred",
-        cpu = prefs.getInt("exec_cpu", -1),
-        safeMode = prefs.getBoolean("safe_mode", false),
-        softReboot = prefs.getBoolean("soft_reboot", false),
-        allowUnvalidated = prefs.getBoolean("allow_unvalidated", false),
-        managerPackage = prefs.getString("manager_pkg", null)?.takeIf { it.isNotBlank() },
-    )
+    private fun readSettingsLocked(): ToolSettings {
+        cachedSettings?.let { return it }
+        val loaded = ToolSettings(
+            spray = prefs.getInt("spray", 4096),
+            spreadCount = prefs.getInt("spread_count", 4096),
+            spreadWindowMs = prefs.getInt("spread_window", 300),
+            cpu = prefs.getInt("exec_cpu", -1),
+            safeMode = prefs.getBoolean("safe_mode", false),
+            softReboot = prefs.getBoolean("soft_reboot", false),
+            managerPackage = prefs.getString("manager_pkg", null)?.takeIf { it.isNotBlank() },
+        )
+        cachedSettings = loaded
+        return loaded
+    }
 
     private fun writeSettingsLocked(value: ToolSettings) {
+        cachedSettings = value
         prefs.edit()
             .putInt("spray", value.spray)
             .putInt("spread_count", value.spreadCount)
             .putInt("spread_window", value.spreadWindowMs)
-            .putString("mode", value.mode)
             .putInt("exec_cpu", value.cpu)
             .putBoolean("safe_mode", value.safeMode)
             .putBoolean("soft_reboot", value.softReboot)
-            .putBoolean("allow_unvalidated", value.allowUnvalidated)
             .putString("manager_pkg", value.managerPackage)
             .apply()
     }
@@ -80,9 +86,6 @@ class ProfileStore(context: Context) {
 
     fun setSoftRebootEnabled(enabled: Boolean): ToolSettings =
         updateSettings { it.copy(softReboot = enabled) }
-
-    fun setAllowUnvalidated(enabled: Boolean): ToolSettings =
-        updateSettings { it.copy(allowUnvalidated = enabled) }
 
     fun setManagerPackage(pkg: String?): ToolSettings =
         updateSettings { it.copy(managerPackage = pkg) }

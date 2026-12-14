@@ -15,6 +15,5 @@ private fun toolFieldLabel(path: String): String? = when (path) {
     ToolFields.SPRAY -> stringResource(R.string.field_spray)
     ToolFields.SPREAD_COUNT -> stringResource(R.string.field_spread_count)
     ToolFields.SPREAD_WINDOW -> stringResource(R.string.field_spread_window)
-    ToolFields.MODE -> stringResource(R.string.field_mode)
     else -> null
 }

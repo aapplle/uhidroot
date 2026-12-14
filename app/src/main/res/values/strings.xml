@@ -62,7 +62,6 @@
     <string name="parameters_summary">Load configuration and parameter overrides</string>
     <string name="override_summary">Edit global tool parameters (applies to all profiles)</string>
     <string name="override_export">Export configuration</string>
-    <string name="profile_revert">Revert edits</string>
     <string name="load_builtin_summary">Pick a bundled profile as the source</string>
     <string name="load_builtin_auto">Automatic matching (current device)</string>
     <string name="load_config_title">Load configuration</string>
@@ -97,7 +96,6 @@
     <string name="field_spray">Spray count (--spray)</string>
     <string name="field_spread_count">Spread iterations (--spread N)</string>
     <string name="field_spread_window">Spread window (--spread N ms)</string>
-    <string name="field_mode">Mode</string>
     <string name="about_upstream_source">Exploit chain source (CVE-2026-99491)</string>
     <string name="about_fork_notice">This build follows the CVE-2026-99491 chain: the exploit chain and native payload come from woshigenm/CVE-2026-99491 (5.15 reference implementation); the UI and architecture are based on YuKongA/ghostlock-app (Apache-2.0), while the execution backend, calibration and profile format are project-specific.</string>
     <string name="action_save_parameters">Save parameters</string>
@@ -109,10 +107,6 @@
     <string name="builtin_miss_hint">Active profile does not match this kernel — runs will be refused. Parse the boot image or switch to the right profile.</string>
     <string name="builtin_source_label">Profile in use: %1$s</string>
     <string name="builtin_unavailable_hint">No bundled profile for this kernel — switching back will be refused. Parse the boot image first.</string>
-    <string name="skip_setcon_label">Skip setcon (6.1 experiment)</string>
-    <string name="skip_setcon_summary">After escalation, do not switch SELinux domain; run under permissive. Use when setcon fails with EFAULT on 6.1</string>
-    <string name="allow_unvalidated_label">Run on unvalidated kernel (testing)</string>
-    <string name="allow_unvalidated_summary">Execution is blocked by default on kernels we have not verified on a device; enabling this may panic the kernel and reboot the device</string>
     <string name="cpu_label">Execution core</string>
     <string name="cpu_summary_auto">Auto (fastest cluster)</string>
     <string name="cpu_picker_title">Choose execution core</string>

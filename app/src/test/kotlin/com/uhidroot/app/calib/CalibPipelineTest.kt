@@ -161,6 +161,73 @@ class CalibPipelineTest {
     }
 
     @Test
+    fun `every family template passes the full payload validator`() {
+        val templates = File("src/main/assets/templates")
+            .listFiles { f -> f.name.endsWith(".json") }!!
+            .sortedBy { it.name }
+        assertTrue("模板过少: " + templates.map { it.name }, templates.size >= 2)
+        for (tf in templates) {
+            val problems = WacomCalib.validate(tf.readText(), udpSpray = true)
+            assertTrue(tf.name + " 未通过校验: " + problems, problems.isEmpty())
+        }
+    }
+
+    @Test
+    fun `validator catches missing required keys`() {
+        val base = JSONObject(File("src/main/assets/profile.json").readText())
+        val required = listOf(
+            "verified", "label", "cred_site_low21", "cred_req",
+            "rq_off_curr", "rq_off_idle", "ts_off_cred", "ts_off_real_cred", "ts_off_comm",
+            "uhid_input_buf_data_off", "absinfo_size", "input_handler_event_off",
+            "spray_count", "spray_spread_ms", "uhid_rd_data_off",
+        )
+        for (key in required) {
+            val json = JSONObject(base.toString()).apply { remove(key) }
+            val problems = WacomCalib.validate(json.toString(), udpSpray = true)
+            assertTrue("missing " + key + " not caught: " + problems, problems.any { it.contains(key) })
+        }
+    }
+
+    @Test
+    fun `validator rejects duplicate profile keys`() {
+        val dup = "{\"format\":1,\"format\":2}"
+        val problems = WacomCalib.validate(dup, udpSpray = true)
+        assertTrue(problems.any { it.contains("duplicate profile key") && it.contains("format") })
+    }
+
+    @Test
+    fun `build rejects duplicate template keys`() {
+        val built = WacomCalib.build(
+            template = "{\"format\":1,\"format\":2}",
+            release = "6.6.118-test",
+            pageSize = 4096,
+            image = ByteArray(0),
+            relativeBase = 0,
+            symbols = emptyMap(),
+            btf = null,
+        )
+        assertFalse(built.ok)
+        assertTrue(built.problems.any { it.contains("duplicate key") && it.contains("format") })
+    }
+
+    @Test
+    fun `validator rejects overflowing fits arithmetic`() {
+        val json = JSONObject(File("src/main/assets/profile.json").readText())
+        json.put("cred_uid_off", Long.MAX_VALUE)
+        val problems = WacomCalib.validate(json.toString(), udpSpray = true)
+        assertTrue(problems.any { it.contains("cred_uid_off") && it.contains("does not fit") })
+    }
+
+    @Test
+    fun `validator bounds anchor and uhid offsets`() {
+        val base = JSONObject(File("src/main/assets/profile.json").readText())
+        val cOff = JSONObject(base.toString()).apply { put("c_off_fake", Long.MAX_VALUE) }
+        assertTrue(WacomCalib.validate(cOff.toString(), udpSpray = true).any { it.contains("c_off_fake") })
+        val uhid = JSONObject(base.toString()).apply { put("uhid_worker_off", Long.MAX_VALUE) }
+        assertTrue(WacomCalib.validate(uhid.toString(), udpSpray = true).any { it.contains("uhid_worker_off") })
+    }
+
+    @Test
     fun `build fails closed when btf is missing`() {
         val template = File("src/main/assets/profile.json").readText()
         val release = JSONObject(template).getString("release")

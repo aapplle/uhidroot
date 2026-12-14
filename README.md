@@ -6,10 +6,10 @@
 
 | 模块 | 内容 |
 |---|---|
-| 标定引擎 | 从 boot.img 解出内核 → 还原 kallsyms（自研定位算法）→ 解析 BTF → 生成 104 键配置档；全程离线、无需 PC |
+| 标定引擎 | 从 boot.img 解出内核 → 还原 kallsyms（自研定位算法）→ 解析 BTF → 生成 106 键配置档；全程离线、无需 PC |
 | 执行后端 | 命令拼装、参数注入、late-load 交接、guard 卸载、退出码语义（0 / 4 / 其它） |
 | 利用链集成 | 集成 CVE-2026-99491 原生载荷（tool），负责偏移注入、进程编排与失败清理 |
-| 设备与配置管理 | 内置 23 个内核 build 配置档、按 `uname -r` 选档、导入/导出/改名/删除、解析 OTA 与 boot.img |
+| 设备与配置管理 | 内置 35 个内核 build 配置档（6.6/6.12/6.18 三家族）、按 `uname -r` 选档、导入/导出/改名/删除、解析 OTA 与 boot.img |
 | 界面 | Jetpack Compose（基于 YuKongA/ghostlock-app 的界面与架构），Shizuku 通道与执行日志 |
 
 ## 漏洞
@@ -41,7 +41,9 @@
 
 ## 设备与内核
 
-内置 **23 个内核 build** 的配置档，覆盖 13 个机型（一加 / OPPO / realme，SM8750 家族）。
+内置 **35 个内核 build** 的配置档，覆盖 6.6 / 6.12 / 6.18 三个内核家族：
+6.6 家族（SM8750 / 骁龙 8 Elite）23 个 build、13 个机型代号；6.12 家族（SM8850 / 骁龙 8 Elite Gen 5）10 个 build；
+6.18 家族（8ee6 / 骁龙 8 Elite Gen 6）2 个 build。
 运行期按 `uname -r` 精确选档；未命中则拒绝执行，并提示先解析一次 `boot.img`。
 
 | 机型 | 代号 | 内核 build |
@@ -54,8 +56,7 @@
 | OPPO Pad 4 Pro / 一加 Pad 2 Pro | `OPD2409` / `OPD2413` / `OPD2415` | 6 / 8 / 3 |
 | realme GT7 Pro / 竞速版 | `RMX5010` / `RMX5090` | 7 / 6 |
 
-后续会继续登记其它 SoC（8 Elite Gen 5 / 8 Elite Gen 5 等）的 build。
-完整列表（含每个系统版本）见 [docs/supported-devices.md](docs/supported-devices.md)。
+6.12 / 6.18 家族的机型代号与完整构建列表（含每个系统版本）见 [docs/supported-devices.md](docs/supported-devices.md)。
 
 ## 防止 ksud 被杀
 
@@ -80,7 +81,7 @@
 构建前需要 `local.properties`（`sdk.dir=…`）或环境变量 `ANDROID_HOME` 指向 Android SDK。
 
 ```bash
-./gradlew testDebugUnitTest     # 87 个用例
+./gradlew testDebugUnitTest     # 126 个用例
 ./gradlew assembleDebug         # 调试包（固定使用调试证书）
 ```
 
@@ -91,7 +92,7 @@ KEYSTORE_PATH=release.jks KEYSTORE_PASS=*** KEY_ALIAS=*** KEY_PASSWORD=*** \
   ./gradlew assembleRelease
 ```
 
-`versionCode` 固定在仓库（当前 65），可用 `-PverCode=N` 覆盖；不依赖 git 提交数，
+`versionName` 1.4.1 / `versionCode` 91 固定在仓库，可用 `-PverCode=N` 覆盖；不依赖 git 提交数，
 浅克隆与完整克隆得到的版本号一致。
 
 ## 目录
@@ -107,7 +108,8 @@ app/src/main/kotlin/com/uhidroot/app/
 ```
 
 仓库内含两个预编译产物（`app/src/main/assets/tool`、`app/src/main/jniLibs/arm64-v8a/libzstd-jni-*.so`），
-便于直接构建；前者已去除调试段中的本机构建路径。
+便于直接构建；`assets/tool` 由 `native/tool/` 源码构建（动态 PIE，已去除构建机路径），
+`native/tool/README.md` 有构建与复现说明。
 
 ## 风险
 

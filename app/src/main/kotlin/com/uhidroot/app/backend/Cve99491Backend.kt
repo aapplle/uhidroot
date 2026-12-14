@@ -189,20 +189,13 @@ class Cve99491Backend(
                 return@withContext 3
             }
 
-            /* 内核家族未经真机验证时拒绝执行：模板只能保证"出档"，不能保证利用链成立。
-             * 8g3（6.1）在测试机上就是这样连崩 5 次（每次都自动重启）。 */
-            if (!KernelFamily.isValidated(runningRelease) && !store.settings().allowUnvalidated) {
+            /* 内核家族未经真机验证时无条件拒绝执行：模板只能保证"出档"，不能保证利用链成立。 */
+            if (!KernelFamily.isValidated(runningRelease)) {
                 val fam = KernelFamily.of(runningRelease) ?: "未知"
                 onLog("<s> error: 内核系列 " + fam + " 未经真机验证，已阻止执行")
                 onLog("<i> 该系列的利用链尚未在真机上跑通，执行可能导致内核 panic 与设备自动重启")
-                onLog("<i> 已真机验证的系列：" + KernelFamily.VALIDATED.joinToString("、"))
-                onLog("<i> 测试者可在「未验证内核」开关打开后继续（可能导致设备重启）")
+                onLog("<i> 当前支持的系列：" + KernelFamily.VALIDATED.joinToString(" / "))
                 return@withContext 5
-            }
-            if (!KernelFamily.isValidated(runningRelease)) {
-                onLog("<w> 高风险：内核系列 " + (KernelFamily.of(runningRelease) ?: "?") +
-                    " 未经真机验证，已按你的设置继续执行")
-                onLog("<w> 若设备自动重启，请重启后再抓 /sys/fs/pstore/console-ramoops 反馈")
             }
 
             val svc = runCatching { IShizukuService.Stub.asInterface(Shizuku.getBinder()) }
@@ -224,7 +217,8 @@ class Cve99491Backend(
             val settings = if (raw.cpu >= 0) raw else raw.copy(cpu = autoCore)
             onLog("<i> CPU 绑定：" + CpuProbe.label(settings.cpu) +
                 (if (raw.cpu >= 0) "（手动指定）" else "（自动·最高频簇）"))
-            val command = runCatching { Cve99491Command.build(base, settings) }
+            val onlineCpus = runCatching { CpuProbe.onlineCpus() }.getOrDefault(emptyList())
+            val command = runCatching { Cve99491Command.build(base, settings, onlineCpus = onlineCpus) }
                 .getOrElse { error ->
                     onLog("<s> error: 命令参数非法：" + (error.message ?: "未知错误"))
                     return@withContext 1

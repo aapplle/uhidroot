@@ -1,5 +1,7 @@
 package com.uhidroot.app.backend
 
+import com.uhidroot.app.domain.model.ToolFields
+import com.uhidroot.app.domain.model.ToolSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -50,5 +52,22 @@ class CpuTopologyTest {
     fun `label shows frequency`() {
         assertEquals("cpu7 · 4320 MHz", CpuTopology.label(7, 4320000L))
         assertEquals("cpu3", CpuTopology.label(3, -1L))
+    }
+
+    @Test
+    fun `online cpu ids above 15 are preserved`() {
+        assertEquals(listOf(0, 1, 2, 3, 17), online("0-3,17"))
+        assertEquals(
+            17,
+            CpuTopology.primeCore(online("0-3,17")) { if (it == 17) 4000000L else 1000000L },
+        )
+    }
+
+    @Test
+    fun `ui cpu upper bound follows detected max core`() {
+        val cpu = ToolFields.fields(ToolSettings(cpu = 17), cpuDefault = 0, cpuMax = 17)
+            .first { it.path == ToolFields.CPU }
+        assertEquals(17L, cpu.value)
+        assertEquals(17L, cpu.maxValue)
     }
 }

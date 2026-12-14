@@ -71,7 +71,7 @@ struct cve99491_profile {
     unsigned int uhid_outq_off;
     unsigned int uhid_rd_data_off;   /* UHID_CREATE2 的 kmemdup 缓冲（A″ 宿主）；
                                         * rd_host_hunt 已剔除，tool 不再读它，
-                                        * 保留只为不破坏 143 个内置档的格式。 */
+                                        * 保留只为不破坏 35 个内置档的格式。 */
     unsigned int uhid_worker_off;
     unsigned int uhid_worker_func_off;
     unsigned int uhid_serial_read_base_off;

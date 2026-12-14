@@ -24,12 +24,15 @@ class CalibRunner(private val context: Context) {
         val meta: String? = null,
     )
 
+    /** 解析出的模板来源：内置档或家族模板。 */
+    data class TemplateSource(val text: String, val origin: String)
+
     /** content:// 才需要落盘；OTA 已解出的 file:// 直接读，避免 64–192 MB 的二次拷贝。 */
     fun run(
         uri: Uri,
         templateJson: String,
         onLog: (String) -> Unit,
-        templateFor: ((String) -> String?)? = null,
+        templateFor: ((String) -> TemplateSource?)? = null,
     ): Outcome {
         val path = uri.path
         if (uri.scheme == "file" && path != null) return run(File(path), templateJson, onLog, templateFor)
@@ -53,7 +56,7 @@ class CalibRunner(private val context: Context) {
         }
     }
 
-    /** 字段级来源报告（sidecar）。profile.json 的 105 键 schema 一字不动，元数据只写在这里。 */
+    /** 字段级来源报告（sidecar）。profile.json 的 106 键 schema 一字不动，元数据只写在这里。 */
     private fun buildMeta(
         json: String,
         templateJson: String,
@@ -103,8 +106,8 @@ class CalibRunner(private val context: Context) {
         file: File,
         templateJson: String,
         onLog: (String) -> Unit,
-        /** 拿到 release 后选择模板：返回 null 表示沿用 templateJson。 */
-        templateFor: ((String) -> String?)? = null,
+        /** 拿到 release 后选择模板：返回 null 表示该家族没有可用模板（fail-closed）。 */
+        templateFor: ((String) -> TemplateSource?)? = null,
     ): Outcome {
         if (!file.isFile) return Outcome(false, null, "?", 0, listOf("文件不存在：" + file.name), emptyList())
         var release = "?"
@@ -144,11 +147,22 @@ class CalibRunner(private val context: Context) {
             release = BootImage.kernelRelease(kern) ?: "?"
             onLog("<i> release=" + release)
             /* 单遍解析：release 在解压后就能拿到，没必要"先用兜底模板跑一遍、再换同内核模板重算"。
-             * 选中同内核内置档时直接用它，省掉整条管线第二遍（解压 + BTF + kallsyms）。 */
-            val chosen = runCatching { templateFor?.invoke(release) }.getOrNull()?.takeIf { it.isNotBlank() }
-            val template = chosen ?: templateJson
-            if (chosen != null && chosen != templateJson) {
-                onLog("<i> 命中内置档（" + release + "），直接使用同内核模板")
+             * 提供 resolver 时必须命中内置档或同家族模板；返回 null 表示该家族没有可用模板，
+             * 直接 fail-closed，绝不回落到兜底模板（那会把别的内核的偏移套到这台设备上）。 */
+            val template = if (templateFor != null) {
+                val chosen = runCatching { templateFor.invoke(release) }.getOrNull()
+                if (chosen == null || chosen.text.isBlank()) {
+                    val fam = KernelFamily.of(release) ?: "未知"
+                    val msg = "不支持的内核家族 " + fam + "（release=" + release +
+                        "）：没有内置档，也没有家族模板；当前支持 " +
+                        KernelFamily.TEMPLATE_FAMILIES.joinToString(" / ")
+                    onLog("<e> " + msg)
+                    return Outcome(false, null, release, 0, listOf(msg), emptyList())
+                }
+                onLog("<i> 命中" + chosen.origin + "（" + release + "），直接使用同内核模板")
+                chosen.text
+            } else {
+                templateJson
             }
             val found = KallsymsFinder.find(kern) { msg -> onLog("<k> " + msg) }
                 ?: return Outcome(false, null, release, 0, listOf("内核里找不到 kallsyms 表（定位失败，详见日志）"), emptyList())

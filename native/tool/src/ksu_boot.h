@@ -9,7 +9,7 @@
  *
  * The caller must pass the loaded runtime profile, must have uid 0 and the
  * full capability set, and must have cleared selinux_state->enforcing (the
- * mode's own escalation provides both).  Returns 0 when the module is live
+ * exploit's escalation provides both).  Returns 0 when the module is live
  * and the ksud userspace was installed; Enforcing is restored on every
  * path.
  */
@@ -28,11 +28,6 @@ int ksu_cache_prepare(const struct cve99491_profile *prof);
 /* <ksu_workdir>/ko-syms-<uname release>.txt */
 void ksu_default_syms(const struct cve99491_profile *prof, char *buf,
                       size_t size);
-
-/* `tool ksu-load` entry used by the no-tracefs fork/exec strategy: reads
- * CVE99491_SLIDE / CVE99491_SYMS from the environment and runs the
- * bootstrap in the exec'd child. */
-int ksu_load_main(const struct cve99491_profile *prof);
 
 /* `tool pm-probe [PACKAGE]`: binder-only diagnostic using the loaded
  * profile's pm_* keys.  The package defaults to prof->ksu_manager; no

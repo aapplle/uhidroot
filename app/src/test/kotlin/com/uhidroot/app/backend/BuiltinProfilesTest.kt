@@ -10,6 +10,7 @@ import java.io.File
  *
  * 不用 org.json / Robolectric：单测里的 org.json 是 android.jar 的桩，而 Robolectric 在本仓的
  * JDK 上会踩 raw FileDescriptor 兼容问题。这里直接按 JSON 文本结构做校验，依赖只有 File。
+ * 内置档只覆盖受支持的 6.6 / 6.12 / 6.18 家族，共 35 档。
  */
 class BuiltinProfilesTest {
 
@@ -55,11 +56,22 @@ class BuiltinProfilesTest {
     }
 
     @Test
+    fun `builtin profiles are 35 and contain no 6_1 release`() {
+        val list = entries()
+        assertEquals("内置档应只剩受支持家族的 35 档", 35, list.size)
+        assertTrue("内置档不应包含 6.1 release", list.none { it.release.startsWith("6.1.") })
+        assertTrue(
+            "内置档只应覆盖受支持家族：" + list.map { KernelFamily.of(it.release) }.distinct(),
+            list.all { KernelFamily.of(it.release) in KernelFamily.TEMPLATE_FAMILIES },
+        )
+    }
+
+    @Test
     fun `every profile has the same key set as the first one`() {
         val dir = assetsDir().parentFile
         val list = entries()
         val expected = topLevelKeys(File(dir, list.first().file))
-        assertTrue("模板键数异常：" + expected.size, expected.size >= 100)
+        assertEquals("配置档顶层键数应为 106", 106, expected.size)
 
         list.forEach { e ->
             val keys = topLevelKeys(File(dir, e.file))

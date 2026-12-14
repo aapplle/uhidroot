@@ -1,19 +1,19 @@
 package com.uhidroot.app.calib
 
+import com.uhidroot.app.backend.KernelFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * 模板必须与同家族的真机标定档**在结构体键上一致**。
+ * 模板必须与同家族的真机标定档**在所有内核相关键上一致**。
  *
- * 历史事故：templates/6.1.json 是从 6.6 复制来的，只改了 cred_bytes=176，
- * 而 ts_off_cred / cred_uid_off / cred_security_off / cred_cap_permitted_off 全是 6.6 的值
- * （2080/8/128/56）。一旦某台 6.1 设备的 build 没有对应内置档、退回模板，
- * 就会拿着 6.6 的偏移去写 6.1 的 cred —— 症状正是"能提权但随即崩溃"。
- *
- * 已用 6.1.118 的实测档校正模板，并用本用例锁死，防止再被覆盖成 6.6 的值。
+ * 每个家族的模板必须自包含；历史上 6.12/6.18 模板曾与 6.6 逐字相同，
+ * 选中即等于拿着别的内核的偏移去写当前内核。这里用数据驱动的方式锁死：
+ *  - 模板与同家族全部内置档比较除 release、label、cred_site_low21、sym_*、verified 外的所有键；
+ *  - 模板自身通过完整 payload 校验（UDP 喷射口径）；
+ *  - KCFI 映射表与模板集合、模板里的 kcfi 值三方一致。
  */
 class TemplateMatchesProfilesTest {
 
@@ -32,45 +32,69 @@ class TemplateMatchesProfilesTest {
         return out
     }
 
-    @Test
-    fun `every template agrees with its family field profiles on struct offsets`() {
-        val keys = listOf(
-            "ts_off_cred", "ts_off_real_cred", "ts_off_comm",
-            "cred_bytes", "cred_uid_off", "cred_euid_off", "cred_security_off",
-            "cred_cap_permitted_off", "cred_cap_effective_off", "cred_cap_bset_off",
-            "cred_securebits_off", "cred_user_off", "cred_user_ns_off", "cred_rcu_off",
-            "selinux_enforcing_off", "selinux_initialized_off",
-            "input_dev_size", "input_dev_vals_off", "input_dev_max_vals_off",
-            "input_handle_size", "input_handle_dev_off", "input_handle_handler_off",
-            "uhid_rd_data_off",
-        )
+    private fun templates(): List<File> =
+        File(assets(), "templates").listFiles { f -> f.name.endsWith(".json") }!!.sortedBy { it.name }
+
+    private fun profilesByFamily(): Map<String, List<Map<String, String>>> {
         val all = File(assets(), "profiles")
             .listFiles { f -> f.name.endsWith(".json") && f.name != "index.json" }!!
             .map { readJson(it) }
+        return all.groupBy { KernelFamily.of(it["release"] ?: "") ?: "" }
+    }
+
+    @Test
+    fun `every template agrees with all its family profiles on every kernel key`() {
+        val excluded = setOf("release", "label", "cred_site_low21", "verified")
+        fun compared(key: String) = key !in excluded && !key.startsWith("sym_")
+        val byFamily = profilesByFamily()
+        val files = templates()
+        assertEquals(
+            "模板文件应与 TEMPLATE_FAMILIES 一致",
+            KernelFamily.TEMPLATE_FAMILIES,
+            files.map { it.name.removeSuffix(".json") }.toSet(),
+        )
         val bad = ArrayList<String>()
-        val templates = File(assets(), "templates").listFiles { f -> f.name.endsWith(".json") }!!
-        assertTrue("模板过少: " + templates.size, templates.size >= 2)
-        for (tf in templates) {
+        for (tf in files) {
             val fam = tf.name.removeSuffix(".json")
             val tpl = readJson(tf)
-            val profiles = all.filter { (it["release"] ?: "").startsWith(fam + ".") }
-            /* 门槛按家族的实际 build 覆盖区分：
-             *   6.1  = 107 个 build、6.6 = 23 个 build（全量标定）→ 10
-             *   6.12 = 10 个 build（6.12.23/.38/.58/.69 四个 minor）→ 10
-             *   6.18 = 2 个 build（PYB110 g7fcbff / gf957acc）→ 2
-             * 阈值仍要求"至少 2 个互相印证"，避免单个档自证。 */
-            val minProfiles = if (fam == "6.18") 2 else 10
-            assertTrue(
-                fam + " 缺少同家族内置档（需要 >= " + minProfiles + "，实际 " + profiles.size + "）",
-                profiles.size >= minProfiles,
-            )
-            for (k in keys) {
+            val profiles = byFamily[fam].orEmpty()
+            /* 数据驱动：每个受支持家族都要求至少 2 个同家族内置档互相印证，不设特例。 */
+            assertTrue(fam + " 缺少同家族内置档（至少 2 个，实际 " + profiles.size + "）", profiles.size >= 2)
+            assertEquals(fam + " 模板键集合", tpl.keys, profiles.first().keys)
+            for (k in tpl.keys.filter(::compared)) {
                 val want = profiles.map { it[k] }.distinct()
                 assertEquals(fam + " 内置档里 " + k + " 不唯一: " + want, 1, want.size)
-                if (tpl[k] != want.first())
+                if (tpl[k] != want.first()) {
                     bad.add(fam + "/" + k + ": template=" + tpl[k] + " profile=" + want.first())
+                }
             }
+            val extra = profiles.first().keys.filter { compared(it) && it !in tpl }
+            assertTrue(fam + " 模板缺少键: " + extra, extra.isEmpty())
         }
         assertEquals("模板与实测档不一致：\n" + bad.joinToString("\n"), 0, bad.size)
+    }
+
+    @Test
+    fun `every template passes validation under the UDP spray`() {
+        for (tf in templates()) {
+            val problems = WacomCalib.validate(tf.readText(), udpSpray = true)
+            assertTrue(tf.name + " 模板未通过校验: " + problems, problems.isEmpty())
+        }
+    }
+
+    @Test
+    fun `kcfi table matches template families and template values`() {
+        assertEquals(
+            "KCFI_BY_FAMILY 必须恰好覆盖受支持模板家族",
+            KernelFamily.TEMPLATE_FAMILIES,
+            WacomCalib.KCFI_BY_FAMILY.keys,
+        )
+        for (tf in templates()) {
+            val fam = tf.name.removeSuffix(".json")
+            val kcfi = WacomCalib.KCFI_BY_FAMILY[fam] ?: error("缺少 " + fam + " 的 KCFI 映射")
+            val tpl = readJson(tf)
+            assertEquals(fam + "/kcfi_handle_events", kcfi.first.toString(), tpl["kcfi_handle_events"])
+            assertEquals(fam + "/kcfi_handler_event", kcfi.second.toString(), tpl["kcfi_handler_event"])
+        }
     }
 }

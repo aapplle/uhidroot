@@ -37,5 +37,7 @@ class XzArm64BcjTest {
         val file = if (plain.isFile) plain else alt
         val out = XzDecoder.decode(file.readBytes())
         assertEquals(262144, out.size)
+        val sha = MessageDigest.getInstance("SHA-256").digest(out).joinToString("") { "%02x".format(it) }
+        assertEquals("cae5997fc14d0074a9e41ba2439dc1a1958b816616d3234e403a610a4d8f02ed", sha)
     }
 }

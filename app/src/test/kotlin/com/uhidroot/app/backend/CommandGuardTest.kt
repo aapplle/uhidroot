@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 6.1 现场反馈落成的三条防线：
- *  1. 跳过 setcon 的实验开关（setcon EFAULT 时的可用路径）；
+ * 命令拼装的历史回归防线：
+ *  1. 已移除的 skip-setcon 路径不得回归（停在 SECINITSID_KERNEL 会产出 unlabeled 文件）；
  *  2. /dev/kmsg 面包屑 + 看门狗（硬复位后仍能知道活到第几秒）；
  *  3. 收尾的 SELinux 自检（armed failure 不恢复 initialized，必须提示用户重启）。
  */
@@ -19,6 +19,15 @@ class CommandGuardTest {
     fun `skip setcon is gone for good`() {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings())
         assertFalse(cmd.contains("CVE99491_SKIP_SETCON"))
+    }
+
+    /** 模式固定为 real_cred；tracefs / no-tracefs 分支不得再被拼进命令。 */
+    @Test
+    fun `mode is fixed to real_cred`() {
+        val cmd = Cve99491Command.build("/data/app/x", ToolSettings())
+        assertTrue(cmd.contains("--mode=real_cred"))
+        assertFalse(cmd.contains("tracefs"))
+        assertFalse(cmd.contains("no-tracefs"))
     }
 
     /** 每次运行结束都把日志复制到 /sdcard/Download/uhidroot/，方便没有 adb 的用户取回。 */
@@ -46,7 +55,21 @@ class CommandGuardTest {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings())
         assertTrue(cmd.contains("/proc/self/attr/current"))
         assertTrue(cmd.contains("SELinux 上下文异常"))
+        /* 真实状态来自 tool.log / late-load.txt，而不是外层 shell 的 attr/current。 */
+        assertTrue(cmd.contains("tool.log"))
+        assertTrue(cmd.contains("late-load.txt"))
+        assertTrue(cmd.contains("run ts="))
+        assertTrue(cmd.contains("initialized still 0"))
+        assertTrue(cmd.contains("llattr="))
         // 自检必须早于"退出码透传"，否则失败路径上看不到提示
         assertTrue(cmd.indexOf("SELinux 上下文异常") < cmd.indexOf("[fail] exploit exited rc="))
+    }
+
+    @Test
+    fun `safe mode selinux self check does not require late load`() {
+        val cmd = Cve99491Command.build("/data/app/x", ToolSettings(safeMode = true))
+        assertTrue(cmd.contains("tool.log"))
+        assertFalse(cmd.contains("未找到 late-load.txt"))
+        assertFalse(cmd.contains("llattr="))
     }
 }

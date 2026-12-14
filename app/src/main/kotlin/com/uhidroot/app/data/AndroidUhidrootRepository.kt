@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.MediaStore
 import com.uhidroot.app.backend.CalibRunner
 import com.uhidroot.app.backend.CpuProbe
+import com.uhidroot.app.backend.KernelFamily
 import com.uhidroot.app.backend.TimeStamps
 import com.uhidroot.app.backend.Cve99491Backend
 import com.uhidroot.app.backend.ProfileStore
@@ -46,7 +47,6 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
             socName = resolveSocName(),
             safeModeEnabled = settings.safeMode,
             softRebootEnabled = settings.softReboot,
-            allowUnvalidatedEnabled = settings.allowUnvalidated,
             shizukuStatus = shizuku.status(),
         )
     }
@@ -59,10 +59,6 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
         store.setSoftRebootEnabled(enabled)
     }
 
-
-    override fun setAllowUnvalidatedEnabled(enabled: Boolean) {
-        store.setAllowUnvalidated(enabled)
-    }
 
     override fun primeCore(): Int = CpuProbe.primeCore()
 
@@ -90,7 +86,9 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
         store.entries()
     }
 
-    override suspend fun activeProfileName(): String = store.activeName()
+    override suspend fun activeProfileName(): String = withContext(Dispatchers.IO) {
+        store.activeName()
+    }
 
     /**
      * 生效档与本机内核是否一致（命中内置档、或用户档已与本机内核相同，都算一致）。
@@ -109,7 +107,9 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
 
     override fun builtinLabel(): String = store.activeSourceLabel()
 
-    override suspend fun activeProfileText(): String = store.activeText()
+    override suspend fun activeProfileText(): String = withContext(Dispatchers.IO) {
+        store.activeText()
+    }
 
     override suspend fun selectProfile(name: String) = withContext(Dispatchers.IO) {
         store.select(name)
@@ -203,11 +203,16 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
         file: File?,
         onLog: (String) -> Unit,
     ): ParseImageResult = withContext(Dispatchers.IO) {
-        /* 模板：先用兜底档；拿到 release 后由 resolver 换成同内核内置档（单遍，不再重算）。 */
+        /* 模板：先用兜底档（仅当未提供 resolver 时使用）；拿到 release 后由 resolver 选同内核内置档
+         * 或同家族模板（单遍，不再重算）。 */
         val fallbackTemplate = store.builtinText()
-        /* L0 精确命中内置档；L1 退到同家族模板（templates/6.1.json 等）。 */
-        val templateFor: (String) -> String? = { release ->
-            store.builtinMatch(release)?.text ?: store.familyTemplate(release)
+        /* L0 精确命中内置档；L1 退到同家族模板（templates/<family>.json）。 */
+        val templateFor: (String) -> CalibRunner.TemplateSource? = { release ->
+            store.builtinMatch(release)?.let { CalibRunner.TemplateSource(it.text, "内置档") }
+                ?: store.familyTemplate(release)?.let { text ->
+                    val fam = KernelFamily.of(release) ?: "?"
+                    CalibRunner.TemplateSource(text, "家族模板 templates/" + fam + ".json")
+                }
         }
         val outcome = try {
             if (file != null) calibRunner.run(file, fallbackTemplate, onLog, templateFor)
@@ -223,8 +228,6 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
                 problems = listOf(error.message ?: error.javaClass.simpleName),
             )
         }
-        /* 与 resolver 同源：本次推导实际使用的模板（决定 autoActivate）。 */
-        val template = store.builtinMatch(outcome.release)?.text ?: fallbackTemplate
         val json = outcome.json
         if (!outcome.ok || json == null) {
             return@withContext ParseImageResult(
@@ -239,9 +242,8 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
         /* 自动启用的判据：解析出的内核 build 与本机运行内核一致，且本次推导用的就是同内核模板。
          * 旧实现要求索引里另有一个"已验证"标记（已移除）——同一 build 但未标该标记的档不会自动启用，
          * 而"别的 build 但标了该标记"的档反而会被自动启用（随后又被 ReleaseGate 拒绝）。
-         * builtinForRelease != null 这一项必须保留：没有同内核内置档时用的是兜底模板，
-         * 偏移继承自别的内核，自动启用等于把错误常量直接用于真机。
-         * （命中内置档时 CalibRunner 的 resolver 必然用它做模板，故不再重复比较 template。） */
+         * builtinForRelease != null 这一项必须保留：没有同内核内置档时用的是家族模板或兜底模板，
+         * 偏移可能继承自别的 build，自动启用等于把错误常量直接用于真机。 */
         val builtinForRelease = store.builtinMatch(outcome.release)
         val runningRelease = System.getProperty("os.version") ?: ""
         val autoActivate = runningRelease.isNotEmpty() &&
@@ -313,11 +315,12 @@ class AndroidUhidrootRepository(context: Context) : UhidrootRepository {
 
     override fun setShizukuStatusListener(listener: (() -> Unit)?) = shizuku.setStatusListener(listener)
 
-    override suspend fun readDocument(uri: String): String =
+    override suspend fun readDocument(uri: String): String = withContext(Dispatchers.IO) {
         appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))
             ?.bufferedReader()
             ?.use { it.readText() }
             ?: throw IOException("cannot open " + uri)
+    }
 
     override fun close() {
         shizuku.close()

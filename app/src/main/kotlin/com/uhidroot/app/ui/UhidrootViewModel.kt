@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.uhidroot.app.R
 import com.uhidroot.app.domain.model.ExecutionFieldValue
+import com.uhidroot.app.domain.model.KernelSnapshot
 import com.uhidroot.app.domain.model.LogTone
+import com.uhidroot.app.domain.model.ProfileEntry
 import com.uhidroot.app.domain.model.ToolFields
 import com.uhidroot.app.domain.model.ImportResult
 import com.uhidroot.app.domain.model.ToolSettings
@@ -16,6 +18,7 @@ import com.uhidroot.app.domain.model.UserProfileFile
 import com.uhidroot.app.domain.repository.UhidrootRepository
 import com.uhidroot.app.domain.usecase.FormatLogUseCase
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -51,6 +54,10 @@ class UhidrootViewModel(
     private var initialized = false
     private val running = AtomicBoolean(false)
     private val formatLog = FormatLogUseCase()
+    private val refreshGeneration = AtomicLong(0)
+    @Volatile private var cachedSettings: ToolSettings? = null
+    @Volatile private var cachedPrimeCore: Int? = null
+    @Volatile private var cachedCpuMax: Int = ToolFields.CPU_MAX
 
     val state = mutableState.asStateFlow()
     val effects = effectChannel.receiveAsFlow()
@@ -68,44 +75,85 @@ class UhidrootViewModel(
 
     /* ---- 状态刷新 ---- */
 
+    private data class RefreshData(
+        val snapshot: KernelSnapshot,
+        val profiles: List<ProfileEntry>,
+        val activeName: String,
+        val settings: ToolSettings,
+        val hasProfile: Boolean,
+        val activeMatches: Boolean,
+        val builtinAvailable: Boolean,
+        val builtinLabel: String,
+        val selectedManagerPackage: String?,
+        val primeCore: Int,
+        val cpuMax: Int,
+        val fields: List<ExecutionFieldValue>,
+        val cpuOptions: List<Pair<Int, String>>,
+    )
+
     private suspend fun refreshSnapshot() {
-        val snapshot = withContext(Dispatchers.IO) { repository.snapshot() }
-        val profiles = runCatching { repository.profiles() }.getOrDefault(emptyList())
-        val activeName = runCatching { repository.activeProfileName() }.getOrDefault("")
-        val settings = runCatching { repository.settings() }.getOrDefault(ToolSettings())
-        val hasProfile = runCatching { repository.activeProfileText().isNotBlank() }.getOrDefault(false)
-        /* 这三个查询会读 assets / 解析 105 键 JSON：放到 IO 上下文求值，
-         * 既避开 update 的 CAS 重试，也不在主线程做文件读。 */
-        val (activeMatches, builtinAvailable, builtinLabel) = withContext(Dispatchers.IO) {
-            Triple(
-                runCatching { repository.activeProfileMatchesKernel() }.getOrDefault(true),
-                runCatching { repository.builtinAvailable() }.getOrDefault(true),
-                runCatching { repository.builtinLabel() }.getOrDefault(""),
-            )
-        }
-        mutableState.update { state ->
-            state.copy(
-                deviceName = snapshot.deviceName,
-                kernelRelease = snapshot.kernelRelease,
-                socName = snapshot.socName,
-                safeModeEnabled = snapshot.safeModeEnabled,
-                softRebootEnabled = snapshot.softRebootEnabled,
-                allowUnvalidatedEnabled = snapshot.allowUnvalidatedEnabled,
-                shizukuStatus = snapshot.shizukuStatus,
-                executionRelease = snapshot.kernelRelease,
-                executionHasProfile = hasProfile,
-                builtinMatched = activeMatches,
+        val generation = refreshGeneration.incrementAndGet()
+        /* 所有 store/文件/assets/sysfs 读取都在 IO 上完成，Main 只做一次状态提交。
+         * 并发刷新时用 generation 丢弃后完成的旧快照，避免界面回退到旧选择/旧设置。 */
+        val loaded: RefreshData = withContext(Dispatchers.IO) {
+            val snapshot = runCatching { repository.snapshot() }.getOrNull() ?: return@withContext null
+            val profiles = runCatching { repository.profiles() }.getOrDefault(emptyList())
+            val activeName = runCatching { repository.activeProfileName() }.getOrDefault("")
+            val settings = runCatching { repository.settings() }.getOrDefault(ToolSettings())
+            val hasProfile = runCatching { repository.activeProfileText().isNotBlank() }.getOrDefault(false)
+            val activeMatches = runCatching { repository.activeProfileMatchesKernel() }.getOrDefault(true)
+            val builtinAvailable = runCatching { repository.builtinAvailable() }.getOrDefault(true)
+            val builtinLabel = runCatching { repository.builtinLabel() }.getOrDefault("")
+            val selectedManagerPackage = runCatching { repository.selectedManagerPackage() }.getOrNull()
+            val primeCore = runCatching { repository.primeCore() }.getOrDefault(0)
+            val onlineCpus = runCatching { CpuProbe.onlineCpus() }.getOrDefault(emptyList())
+            val cpuMax = onlineCpus.maxOrNull() ?: ToolFields.CPU_MAX
+            val fields = ToolFields.fields(settings, primeCore, cpuMax)
+            val cpuOptions = onlineCpus.map { core ->
+                core to runCatching { CpuProbe.label(core) }.getOrDefault("cpu" + core)
+            }
+            RefreshData(
+                snapshot = snapshot,
+                profiles = profiles,
+                activeName = activeName,
+                settings = settings,
+                hasProfile = hasProfile,
+                activeMatches = activeMatches,
                 builtinAvailable = builtinAvailable,
                 builtinLabel = builtinLabel,
-                executionFields = ToolFields.fields(settings, CpuProbe.primeCore()),
-                cpuCore = if (settings.cpu >= 0) settings.cpu else CpuProbe.primeCore(),
-                cpuOptions = CpuProbe.onlineCpus().map { core -> core to CpuProbe.label(core) },
+                selectedManagerPackage = selectedManagerPackage,
+                primeCore = primeCore,
+                cpuMax = cpuMax,
+                fields = fields,
+                cpuOptions = cpuOptions,
+            )
+        } ?: return
+        if (generation != refreshGeneration.get()) return
+        cachedSettings = loaded.settings
+        cachedPrimeCore = loaded.primeCore
+        cachedCpuMax = loaded.cpuMax
+        mutableState.update { state ->
+            state.copy(
+                deviceName = loaded.snapshot.deviceName,
+                kernelRelease = loaded.snapshot.kernelRelease,
+                socName = loaded.snapshot.socName,
+                safeModeEnabled = loaded.snapshot.safeModeEnabled,
+                softRebootEnabled = loaded.snapshot.softRebootEnabled,
+                shizukuStatus = loaded.snapshot.shizukuStatus,
+                executionRelease = loaded.snapshot.kernelRelease,
+                executionHasProfile = loaded.hasProfile,
+                builtinMatched = loaded.activeMatches,
+                builtinAvailable = loaded.builtinAvailable,
+                builtinLabel = loaded.builtinLabel,
+                executionFields = loaded.fields,
+                cpuCore = if (loaded.settings.cpu >= 0) loaded.settings.cpu else loaded.primeCore,
+                cpuOptions = loaded.cpuOptions,
                 executionEditing = if (state.executionEditing.isEmpty()) {
-                    ToolFields.fields(settings, CpuProbe.primeCore()).associate { it.path to it.value.toString() }
+                    loaded.fields.associate { it.path to it.value.toString() }
                 } else {
                     state.executionEditing
                 },
-                userProfiles = profiles.filterNot { it.builtin }.map { entry ->
+                userProfiles = loaded.profiles.filterNot { it.builtin }.map { entry ->
                     UserProfileFile(
                         name = entry.name,
                         releases = entry.releases,
@@ -114,8 +162,8 @@ class UhidrootViewModel(
                         parseError = entry.problems.isNotEmpty(),
                     )
                 },
-                activeUserProfile = activeName.takeIf { it.isNotBlank() && it != BUILTIN_LABEL },
-                selectedManagerPackage = repository.selectedManagerPackage(),
+                activeUserProfile = loaded.activeName.takeIf { it.isNotBlank() && it != BUILTIN_LABEL },
+                selectedManagerPackage = loaded.selectedManagerPackage,
             )
         }
     }
@@ -131,7 +179,13 @@ class UhidrootViewModel(
     /** 显式保存：先整批校验 4 项，任何空值/越界都拒绝，不悄悄 clamp。 */
     fun onSaveGeneral() {
         val definitions = mutableState.value.executionFields
-            .ifEmpty { ToolFields.fields(repository.settings(), repository.primeCore()) }
+            .ifEmpty {
+                ToolFields.fields(
+                    cachedSettings ?: repository.settings(),
+                    cachedPrimeCore ?: repository.primeCore(),
+                    cachedCpuMax,
+                )
+            }
         val editing = mutableState.value.executionEditing
         val values = linkedMapOf<String, Long>()
         for (field in definitions) {
@@ -147,7 +201,8 @@ class UhidrootViewModel(
             values[field.path] = value
         }
         val applied = repository.updateSettings(values)
-        val fields = ToolFields.fields(applied, repository.primeCore())
+        cachedSettings = applied
+        val fields = ToolFields.fields(applied, cachedPrimeCore ?: repository.primeCore(), cachedCpuMax)
         mutableState.update {
             it.copy(
                 executionFields = fields,
@@ -159,7 +214,7 @@ class UhidrootViewModel(
 
     /** 只把草稿换成默认值；点击保存前不写存储。 */
     fun onResetGeneral() {
-        val fields = ToolFields.fields(ToolSettings(), repository.primeCore())
+        val fields = ToolFields.fields(ToolSettings(), cachedPrimeCore ?: repository.primeCore(), cachedCpuMax)
         mutableState.update {
             it.copy(
                 executionFields = fields,
@@ -195,11 +250,6 @@ class UhidrootViewModel(
         onSaveGeneral()
     }
 
-    fun onAllowUnvalidatedChanged(enabled: Boolean) {
-        mutableState.update { it.copy(allowUnvalidatedEnabled = enabled) }
-        viewModelScope.launch(Dispatchers.IO) { repository.setAllowUnvalidatedEnabled(enabled) }
-    }
-
     fun onStatusClick() {
         when (mutableState.value.shizukuStatus) {
             ShizukuStatus.NOT_RUNNING -> send(UhidrootEffect.OpenShizuku)
@@ -213,11 +263,14 @@ class UhidrootViewModel(
     fun onOpenManagerPicker() {
         mutableState.update { it.copy(managerPickerVisible = true) }
         viewModelScope.launch {
-            val candidates = repository.installedManagers()
+            val (candidates, selected) = withContext(Dispatchers.IO) {
+                val installed = runCatching { repository.installedManagers() }.getOrDefault(emptyList())
+                installed to repository.selectedManagerPackage()
+            }
             mutableState.update {
                 it.copy(
                     managerCandidates = candidates,
-                    selectedManagerPackage = repository.selectedManagerPackage(),
+                    selectedManagerPackage = selected,
                 )
             }
         }
@@ -440,6 +493,7 @@ class UhidrootViewModel(
     fun onParseOta() {
         mutableState.update {
             it.copy(
+                userProfileRenameTarget = null,
                 dialog = DialogState.Input(
                     titleRes = R.string.parse_url_title,
                     hintRes = R.string.parse_url_hint,
@@ -567,7 +621,11 @@ class UhidrootViewModel(
 
     /** 参数页草稿的唯一来源：已保存设置。 */
     private fun resetDraft(): Pair<List<ExecutionFieldValue>, Map<String, String>> {
-        val fields = ToolFields.fields(repository.settings(), repository.primeCore())
+        val fields = ToolFields.fields(
+            cachedSettings ?: repository.settings(),
+            cachedPrimeCore ?: repository.primeCore(),
+            cachedCpuMax,
+        )
         return fields to fields.associate { field -> field.path to field.value.toString() }
     }
 
@@ -606,7 +664,7 @@ class UhidrootViewModel(
     }
 
     private fun dismissDialog() {
-        mutableState.update { it.copy(dialog = DialogState.None) }
+        mutableState.update { it.copy(dialog = DialogState.None, userProfileRenameTarget = null) }
     }
 
     private fun clearDialog() {

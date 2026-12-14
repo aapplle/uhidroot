@@ -11,16 +11,75 @@ mkdir -p "$(dirname "$OUT")" 2>/dev/null
 rm -f "$OUT" 2>/dev/null; touch "$OUT" 2>/dev/null; chmod 666 "$OUT" 2>/dev/null
 log() { echo "$*" 2>/dev/null | tee -a "$OUT"; chmod 666 "$OUT" 2>/dev/null; }
 
-# ---- cleanup: temporary ksud copy + module_sig_enforce restore -----------------
+# All scratch files (ksud copy, kmsg capture, status markers) stay private to
+# root; the user-visible log is explicitly chmod 666 by log().
+umask 077
+# Per-run status markers are root-only (600) and intentionally kept after exit
+# for diagnosis; any previous run's markers are cleared here at startup.
+rm -f "$OUT.fakestatus-failed" "$OUT.fakestatus-unverified" "$OUT.status-prewarm-failed" "$OUT.kmsg" 2>/dev/null
+
+# ---- cleanup: kmsg reader + temporary ksud copy + module_sig_enforce restore --
 SIGF=/proc/sys/kernel/module_sig_enforce
 SIGV=""
 KS_TMP=""
-cleanup() {
-    [ -n "$KS_TMP" ] && rm -f "$KS_TMP" 2>/dev/null
-    if [ -n "$SIGV" ] && [ -e "$SIGF" ]; then
-        echo "$SIGV" > "$SIGF" 2>/dev/null
-        log "[*] module_sig_enforce restored=$SIGV"
+KS_TMPDIR=""
+KM=""
+KM_PID=""
+_CLEANED=0
+
+# The /dev/kmsg reader is a plain background process (not a subshell), so its
+# PID is the actual cat; cleanup kills and reaps it on every exit path.
+stop_kmsg_reader() {
+    if [ -n "$KM_PID" ]; then
+        kill "$KM_PID" 2>/dev/null
+        wait "$KM_PID" 2>/dev/null
+        KM_PID=""
     fi
+}
+
+cleanup() {
+    [ "$_CLEANED" = "1" ] && return 0
+    _CLEANED=1
+    stop_kmsg_reader
+    [ -n "$KS_TMP" ] && rm -f "$KS_TMP" 2>/dev/null
+    [ -n "$KS_TMPDIR" ] && rmdir "$KS_TMPDIR" 2>/dev/null
+    [ -n "$KM" ] && rm -f "$KM" 2>/dev/null
+    if [ -n "$SIGV" ] && [ -e "$SIGF" ]; then
+        if echo "$SIGV" > "$SIGF" 2>/dev/null && [ "$(cat "$SIGF" 2>/dev/null)" = "$SIGV" ]; then
+            log "[*] module_sig_enforce restored=$SIGV"
+        else
+            log "[!] module_sig_enforce restore FAILED: want=$SIGV now=$(cat "$SIGF" 2>/dev/null)"
+        fi
+    fi
+}
+
+# ---- bounded execution (POSIX sh; no reliance on timeout(1)) ------------------
+KS_PROBE_TO=10
+KS_LOAD_TO=60
+run_bounded() {
+    _rb_to=$1; shift
+    _rb_ticks=$((_rb_to * 5))
+    "$@" &
+    _rb_pid=$!
+    _rb_i=0
+    while [ "$_rb_i" -lt "$_rb_ticks" ]; do
+        kill -0 "$_rb_pid" 2>/dev/null || break
+        sleep 0.2 2>/dev/null || sleep 1
+        _rb_i=$((_rb_i + 1))
+    done
+    if kill -0 "$_rb_pid" 2>/dev/null; then
+        kill -TERM "$_rb_pid" 2>/dev/null
+        _rb_j=0
+        while [ "$_rb_j" -lt 5 ] && kill -0 "$_rb_pid" 2>/dev/null; do
+            sleep 0.2 2>/dev/null || sleep 1
+            _rb_j=$((_rb_j + 1))
+        done
+        kill -KILL "$_rb_pid" 2>/dev/null
+        wait "$_rb_pid" 2>/dev/null
+        return 124
+    fi
+    wait "$_rb_pid" 2>/dev/null
+    return $?
 }
 # ---- 卸载 OPLUS 防 root 遥测模块（放在最前面：拿到 root 到卸载之间是唯一暴露窗口）。
 # 已上锁设备实测：root_check 在提权瞬间就发一次 kevent（dmesg: "detect abnormal
@@ -65,54 +124,161 @@ log "[*] release=$REL kmi=$KMI"
 # ---- panic 开关一律不碰（保持内核原值）
 log "[*] panic knobs untouched (factory default)"
 
-# ---- pick ksud: only the manager's own libksud.so is ever executed ------------
-# Never fall back to "the biggest .so in the package": that could be APatch's
-# libapd.so or an unrelated JNI library, executed here as uid 0 in kernel domain.
+# ---- pick ksud: only the manager's own libksud.so or controlled root paths ----
+# Never fall back to "the biggest .so in the package" (could be APatch's
+# libapd.so or an unrelated JNI library, executed here as uid 0 in kernel domain),
+# nor to binaries in shell-writable temp storage or APatch's daemon path.
+# Package directories must match the exact package name or "<pkg>-<suffix>";
+# a bare prefix glob would also match e.g. me.weishu.kernelsu.fake.
 KSUD=""
 KSUD_SRC=""
 SRC="self"
-for d in /data/app/*/"$MGR_PKG"*/lib/arm64-v8a /data/app/*/"$MGR_PKG"*/lib/arm64 \
-         /data/app/"$MGR_PKG"*/lib/arm64-v8a /data/app/"$MGR_PKG"*/lib/arm64; do
+for d in /data/app/*/"$MGR_PKG" /data/app/*/"$MGR_PKG"-* \
+         /data/app/"$MGR_PKG" /data/app/"$MGR_PKG"-*; do
     [ -d "$d" ] || continue
-    f="$d/libksud.so"
-    [ -f "$f" ] || continue
-    KSUD_SRC="$f"
-    break
+    for _abi in arm64-v8a arm64; do
+        f="$d/lib/$_abi/libksud.so"
+        [ -f "$f" ] || continue
+        KSUD_SRC="$f"
+        break
+    done
+    [ -n "$KSUD_SRC" ] && break
 done
 if [ -n "$KSUD_SRC" ]; then
-    KS_TMP=/data/local/tmp/ksud.$$
-    cp -f "$KSUD_SRC" "$KS_TMP" 2>/dev/null && chmod 755 "$KS_TMP" 2>/dev/null && KSUD="$KS_TMP"
-    log "[*] ksud source: $KSUD_SRC (manager package)"
+    _tbase=/data/local/tmp
+    if [ -d /data/adb ] && [ -w /data/adb ]; then _tbase=/data/adb; fi
+    if command -v mktemp >/dev/null 2>&1; then
+        KS_TMPDIR=$(mktemp -d "$_tbase/uhidroot-ksud.XXXXXX" 2>/dev/null)
+    fi
+    if [ -z "$KS_TMPDIR" ]; then
+        KS_TMPDIR="$_tbase/uhidroot-ksud.$$"
+        ( umask 077; mkdir "$KS_TMPDIR" 2>/dev/null ) || KS_TMPDIR=""
+    fi
+    if [ -n "$KS_TMPDIR" ]; then
+        KS_TMP="$KS_TMPDIR/ksud"
+        if cp -f "$KSUD_SRC" "$KS_TMP" 2>/dev/null && chmod 700 "$KS_TMP" 2>/dev/null; then
+            KSUD="$KS_TMP"
+            log "[*] ksud source: $KSUD_SRC (manager package)"
+        else
+            rm -f "$KS_TMP" 2>/dev/null
+            KS_TMP=""
+            log "[!] failed to copy manager ksud to private temp dir"
+        fi
+    else
+        log "[!] cannot create private temp dir; manager ksud not copied"
+    fi
 fi
 if [ -z "$KSUD" ]; then
-    for p in /data/adb/ksu/bin/ksud /data/adb/ksud /data/local/tmp/ksud /data/adb/apd; do
+    for p in /data/adb/ksu/bin/ksud /data/adb/ksud; do
         [ -x "$p" ] && { KSUD="$p"; SRC="fallback"; break; }
     done
-    log "[!] manager ksud not usable; fallback: $KSUD"
+    if [ -n "$KSUD" ]; then
+        log "[!] manager ksud not usable; controlled fallback: $KSUD"
+    else
+        log "[!] manager ksud not usable; no controlled fallback ksud found"
+    fi
 fi
 [ -z "$KSUD" ] && { log "[!] no ksud"; sync; exit 1; }
-log "[*] ksud=$KSUD ($SRC) version=$("$KSUD" --version 2>&1 | head -1)"
+_VOUT=$(run_bounded "$KS_PROBE_TO" "$KSUD" --version 2>&1)
+_VRC=$?
+[ "$_VRC" = "124" ] && log "[!] ksud --version timed out after ${KS_PROBE_TO}s"
+log "[*] ksud=$KSUD ($SRC) version=$(echo "$_VOUT" | head -1)"
 
 # ---- signature enforcement off for the load (ExtractKit does this)
 if [ -f "$SIGF" ]; then
     SIGV=$(cat "$SIGF" 2>/dev/null)
     [ "$SIGV" = "0" ] && SIGV=""
-    [ -n "$SIGV" ] && echo 0 > "$SIGF" 2>/dev/null && log "[*] module_sig_enforce -> 0"
+    if [ -n "$SIGV" ]; then
+        if echo 0 > "$SIGF" 2>/dev/null && [ "$(cat "$SIGF" 2>/dev/null)" = "0" ]; then
+            log "[*] module_sig_enforce -> 0 (was $SIGV)"
+        else
+            log "[!] module_sig_enforce -> 0 FAILED (now=$(cat "$SIGF" 2>/dev/null)); restore still attempted"
+        fi
+    fi
 fi
+
+# ---- SELinux status page: pre-warm before the module loads ------------------
+# KernelSU's selinux_hide builds its fake /sys/fs/selinux/status page exactly
+# once, inside module_init, and only when selinux_state.status_page already
+# exists.  A miss prints "initialize_fake_status: status_page not exist" and is
+# never retried for the rest of the boot (the retry path is only armed in
+# non-late mode), so the detector keeps reading the real policyload while
+# /sys/fs/selinux/access is faked to seqno=1 -- the SELinux "seqno split".
+#
+# The kernel allocates that page lazily on the first open of the status file
+# (selinuxfs sel_open_handle_status -> selinux_kernel_status_page), so opening
+# it here as uid 0 makes the page exist before insmod.  Cost: one read.
+KM="$OUT.kmsg"
+status_prewarm() {
+    _st=$(cat /sys/fs/selinux/status 2>/dev/null | od -An -tu4 -v 2>/dev/null | tr -s ' \n' ' ')
+    set -- $_st
+    if [ "${1:-}" != "1" ]; then
+        log "[!] status prewarm failed: status page unreadable or unexpected version (raw words: ${_st:-<empty>})"
+        return 1
+    fi
+    log "[+] status page ready: version=${1} raw_words=[${_st}] (u32 words; field semantics not asserted)"
+    return 0
+}
+
+# The verdict is taken from a background /dev/kmsg reader started before the
+# load: module_init runs while the window is still permissive, so the reader can
+# see the line; dmesg is usually denied again once enforcing is back.
+fake_status_verdict() {
+    _v=""
+    if [ -s "$KM" ]; then
+        _v=$(grep -a -o 'initialize_fake_status.*' "$KM" 2>/dev/null | tail -1)
+    fi
+    if [ -z "$_v" ]; then
+        _v=$(dmesg 2>/dev/null | grep -a -o 'initialize_fake_status.*' | tail -1)
+    fi
+    case "$_v" in
+        *"initialized: sequence="*)
+            log "[+] ksu fake status page: ok ($_v)"
+            rm -f "$OUT.fakestatus-failed" "$OUT.fakestatus-unverified" 2>/dev/null
+            return 0;;
+        *"status_page not exist"*)
+            log "[!] ksu fake status page: MISSING -- duckdetector will report SELinux"
+            log "[!]   real policyload vs faked access seqno=1; reboot and retry"
+            : > "$OUT.fakestatus-failed" 2>/dev/null
+            chmod 600 "$OUT.fakestatus-failed" 2>/dev/null
+            return 1;;
+        *)
+            log "[?] ksu fake status page: unverified (no kernel message captured)"
+            : > "$OUT.fakestatus-unverified" 2>/dev/null
+            chmod 600 "$OUT.fakestatus-unverified" 2>/dev/null
+            return 2;;
+    esac
+}
 
 if grep -q "^kernelsu " /proc/modules 2>/dev/null; then
     log "[*] kernelsu already loaded (package name is fixed at load time; reboot to change)"
+    log "[*] fake status page is fixed for this boot; run 'dmesg | grep initialize_fake_status' to check it"
 else
+    if ! status_prewarm; then
+        log "[!] status prewarm FAILED: continuing load WITHOUT a confirmed status page"
+        log "[!]   RISK: KSU selinux_hide may print 'status_page not exist' and never retry;"
+        log "[!]   duckdetector may then see real policyload vs faked access seqno=1 (seqno split)"
+        log "[!]   marker: $OUT.status-prewarm-failed"
+        : > "$OUT.status-prewarm-failed" 2>/dev/null
+        chmod 600 "$OUT.status-prewarm-failed" 2>/dev/null
+    fi
+    : > "$KM" 2>/dev/null
+    chmod 600 "$KM" 2>/dev/null
+    cat /dev/kmsg > "$KM" 2>/dev/null &
+    KM_PID=$!
     CAP_KMI=0; CAP_AS=0; CAP_PN=0
-    H=$("$KSUD" late-load --help 2>&1)
+    H=$(run_bounded "$KS_PROBE_TO" "$KSUD" late-load --help 2>&1)
+    _HRC=$?
+    [ "$_HRC" = "124" ] && log "[!] ksud late-load --help timed out after ${KS_PROBE_TO}s"
     echo "$H" | grep -q -- "--kmi" && CAP_KMI=1
     echo "$H" | grep -q -- "--allow-shell" && CAP_AS=1
     echo "$H" | grep -q -- "--package-name" && CAP_PN=1
     log "[*] caps kmi=$CAP_KMI allow_shell=$CAP_AS package_name=$CAP_PN"
     try_load() {
         log "[*] late-load $*"
-        "$KSUD" late-load "$@" >>"$OUT" 2>&1
+        run_bounded "$KS_LOAD_TO" "$KSUD" late-load "$@" >>"$OUT" 2>&1
         rc=$?
+        [ "$rc" = "124" ] && log "[!] late-load timed out after ${KS_LOAD_TO}s"
         i=0
         while [ $i -lt 6 ]; do
             grep -q "^kernelsu " /proc/modules && break
@@ -135,6 +301,19 @@ else
     fi
     if [ $OK = 0 ]; then try_load && OK=1; fi
     log "[*] ladder ok=$OK"
+    sleep 1                       # ksud enables selinux_hide shortly after module_init
+    stop_kmsg_reader
+    if [ "$OK" = 1 ]; then
+        fake_status_verdict
+        _FSR=$?
+        case "$_FSR" in
+            0) log "[*] fake-status verdict: ok";;
+            1) log "[!] fake-status verdict: MISSING (marker $OUT.fakestatus-failed)";;
+            *) log "[?] fake-status verdict: unverified (marker $OUT.fakestatus-unverified)";;
+        esac
+    else
+        log "[!] module not loaded; fake-status verdict skipped"
+    fi
 fi
 
 # module_sig_enforce is restored by the EXIT trap (also on early failure).
@@ -159,11 +338,13 @@ _self_start=$(awk '{print $22}' /proc/$$/stat 2>/dev/null)
 log "[*] self_start=$_self_start（本次运行 holder 判定基线）"
 # 判据不可用时必须 fail-safe：self_start 为空会让下面的"跳过历史 holder"恒假，
 # 于是连上一次 abort 留下的 PARKED holder 也会被 kill（踩悬空指针 -> panic）。
-if [ -z "$_self_start" ]; then
-    log "[!] self_start 读取失败：保留全部 holder，不杀（重启后回收）"
-    _h=""
-    _skip_all=1
-fi
+_skip_all=""
+case "$_self_start" in
+    ''|*[!0-9]*)
+        log "[!] self_start 读取失败：保留全部 holder，不杀（重启后回收）"
+        _h=""
+        _skip_all=1;;
+esac
 # 杀 holder 之前必须确认 outq 已经 disarm：holder 持有 anchor/pad fd，outq[0] 若仍指向
 # 内核对象，关闭 fd 会让 uhid_char_release() 对它 kfree()（实测导致 panic）。
 # tool 在 disarm 成功时打印 "[+] outq disarmed"；没有这行说明 disarm 没跑到或失败了，
@@ -185,7 +366,12 @@ else
     for _q in $(pidof tool 2>/dev/null); do
         [ "$(readlink /proc/$_q/exe 2>/dev/null)" = "$_SELFDIR/tool" ] || continue
         _q_start=$(awk '{print $22}' /proc/$_q/stat 2>/dev/null)
-        if [ -n "$_self_start" ] && [ -n "$_q_start" ] && [ "$_q_start" -lt "$_self_start" ]; then
+        case "$_q_start" in
+            ''|*[!0-9]*)
+                log "[!] 跳过 holder $_q（starttime 读取失败/非法：'${_q_start}'，不杀）"
+                continue;;
+        esac
+        if [ -n "$_self_start" ] && [ "$_q_start" -lt "$_self_start" ]; then
             log "[!] 跳过历史 holder $_q（非本次运行启动，不杀）"
             continue
         fi
