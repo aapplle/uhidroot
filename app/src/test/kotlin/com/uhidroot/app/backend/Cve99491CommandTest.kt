@@ -62,8 +62,9 @@ class Cve99491CommandTest {
         /* 前置链失败必须立即退出，不能继续启动看门狗或在错误 cwd 执行 ./tool */
         assertTrue(cmd.contains("|| { echo \"[fail] stage\"; exit 1; }"))
         assertTrue(cmd.contains("|| { echo \"[fail] stage files missing or unreadable\"; exit 1; }"))
-        /* /data/adb 是 root-only：shell 执行的清理必须 || true，不能把 stage 链打断 */
-        assertTrue(cmd.contains("/data/adb/uhidroot-ksud.* 2>/dev/null || true"))
+        /* 清理失败也不能打断 stage 链；/data/adb 不再被 shell 清理（enforcing 后也进不去） */
+        assertTrue(cmd.contains("/data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* 2>/dev/null || true"))
+        assertFalse(cmd.contains("/data/adb/uhidroot-ksud"))
         assertTrue(cmd.indexOf("[fail] stage") < cmd.indexOf("CVE99491 run-start"))
         assertTrue(cmd.indexOf("stage files missing") < cmd.indexOf("CVE99491 run-start"))
     }

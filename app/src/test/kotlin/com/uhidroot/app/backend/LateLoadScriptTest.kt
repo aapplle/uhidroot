@@ -33,9 +33,11 @@ class LateLoadScriptTest {
     @Test
     fun `holder kill only targets this run`() {
         val text = script().readText()
-        assertTrue("缺少 starttime 比较", text.contains("_q_start") && text.contains("-lt \"\$_self_start\""))
-        assertTrue("缺少 self_start 日志（排障需要）", text.contains("self_start="))
+        assertTrue("缺少 HOLDER pid 标记", text.contains("HOLDER"))
+        assertTrue("缺少 exact pid 比对", text.contains("if [ \"\$_q\" = \"\$_hpid\" ]; then"))
+        assertFalse("不得再用 starttime 判据误判本次 holder", text.contains("-lt \"\$_self_start\""))
     }
+
     @Test
     fun `guard unload happens before any other work`() {
         /* 已上锁设备上，从提权到 rmmod 之间的窗口会被 root_check 抓到并发 kevent；

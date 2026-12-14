@@ -61,7 +61,7 @@ object Cve99491Command {
          * 它的 EXIT trap 理论上会删，但实测有漏（多次运行攒了 12 个 60 MB）——每次运行前兜底清一次。 */
         /* /data/adb is root-only: as the Shizuku shell (uid 2000) rm returns EACCES
          * (exit 1).  This cleanup is best-effort and must never break the && stage chain. */
-        sb.append("; rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* /data/adb/uhidroot-ksud.* 2>/dev/null || true")
+        sb.append("; rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* 2>/dev/null || true")
         sb.append(" && cp ").append(b).append("/tool ").append(w).append("/tool")
         sb.append(" && cp ").append(b).append("/profile.json ").append(w).append("/profile.json")
         sb.append(" && cp ").append(b).append("/late-load.sh ").append(w).append("/late-load.sh")
@@ -106,14 +106,6 @@ object Cve99491Command {
         sb.append("wp=\$(cat ").append(w).append("/watchdog.pid 2>/dev/null); ")
         sb.append("case \"\$wp\" in ''|*[!0-9]*) ;; *) kill \"\$wp\" 2>/dev/null ;; esac; ")
         sb.append("rm -f ").append(w).append("/watchdog.pid 2>/dev/null; ")
-        /* 日志导出：测试者常常没有 adb（或每次失败都要先重启才能取日志）。
-         * 这里在 tool 退出的瞬间就把日志复制到 /sdcard/Download/uhidroot/，
-         * 文件管理器即可取用，adb 也能直接 pull 这个目录。 */
-        sb.append("mkdir -p /sdcard/Download/uhidroot 2>/dev/null; ")
-        sb.append("cp ").append(w).append("/tool.log /sdcard/Download/uhidroot/tool-latest.log 2>/dev/null; ")
-        sb.append("cp ").append(w).append("/tool.log /sdcard/Download/uhidroot/tool-\$(date +%m%d-%H%M%S).log 2>/dev/null; ")
-        sb.append("cp ").append(w).append("/late-load.txt /sdcard/Download/uhidroot/late-load-latest.txt 2>/dev/null; ")
-        sb.append("echo \"[log] 已导出到 /sdcard/Download/uhidroot/\"; ")
         sb.append("echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg 2>/dev/null; ")
         /* SELinux 自检：读取 tool.log / late-load.txt 里的真实状态，而不是外层 shell 的 attr/current。
          * tool.log 按最后一个 "run ts=" 标记截取本次运行，避免 append-only 日志里的旧失败污染本次判断。 */

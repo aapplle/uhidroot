@@ -5279,6 +5279,20 @@ static int run_real_cred(struct anchor *a, unsigned long long base,
                 return 1;
             }
             printf("[+] armed holder pid %d\n", (int)h);
+            {
+                char hp[256];
+                int hfd;
+                snprintf(hp, sizeof(hp), "%s/HOLDER", g_run_dir);
+                hfd = open(hp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+                if (hfd >= 0) {
+                    char hbuf[32];
+                    int hn = snprintf(hbuf, sizeof(hbuf), "%d\n", (int)h);
+                    if (hn > 0) (void)!write(hfd, hbuf, (size_t)hn);
+                    close(hfd);
+                } else {
+                    PLOG("holder pid marker write failed: %s\n", strerror(errno));
+                }
+            }
         }
 
         if (ksu_mode) {
@@ -5701,6 +5715,8 @@ int main(int argc, char **argv) {
         char mk[256];
 
         snprintf(mk, sizeof(mk), "%s/DISARMED", g_run_dir);
+        (void)unlink(mk);
+        snprintf(mk, sizeof(mk), "%s/HOLDER", g_run_dir);
         (void)unlink(mk);
     }
     mkdir(g_run_dir, 0755);

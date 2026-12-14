@@ -145,8 +145,10 @@ for d in /data/app/*/"$MGR_PKG" /data/app/*/"$MGR_PKG"-* \
     [ -n "$KSUD_SRC" ] && break
 done
 if [ -n "$KSUD_SRC" ]; then
+    # Always /data/local/tmp: after the module is loaded (enforcing) the shell
+    # domain cannot traverse /data/adb, so exec of a temp copy there fails 127.
+    # mktemp -d + umask 077 gives a private random 0700 dir (no predictable name).
     _tbase=/data/local/tmp
-    if [ -d /data/adb ] && [ -w /data/adb ]; then _tbase=/data/adb; fi
     if command -v mktemp >/dev/null 2>&1; then
         KS_TMPDIR=$(mktemp -d "$_tbase/uhidroot-ksud.XXXXXX" 2>/dev/null)
     fi
@@ -363,26 +365,29 @@ if [ "$_disarmed" != 1 ] || [ -n "$_skip_all" ]; then
     log "[*] holders now: $(pidof tool 2>/dev/null)"
 else
     _h=""
-    for _q in $(pidof tool 2>/dev/null); do
-        [ "$(readlink /proc/$_q/exe 2>/dev/null)" = "$_SELFDIR/tool" ] || continue
-        _q_start=$(awk '{print $22}' /proc/$_q/stat 2>/dev/null)
-        case "$_q_start" in
-            ''|*[!0-9]*)
-                log "[!] 跳过 holder $_q（starttime 读取失败/非法：'${_q_start}'，不杀）"
-                continue;;
-        esac
-        if [ -n "$_self_start" ] && [ "$_q_start" -lt "$_self_start" ]; then
-            log "[!] 跳过历史 holder $_q（非本次运行启动，不杀）"
-            continue
-        fi
-        _h="$_h $_q"
-    done
-    for _p in $_h; do
-        case " $_ancestors " in
-            *" $_p "*) continue ;;
-        esac
-        kill -9 "$_p" 2>/dev/null && log "[*] killed holder $_p"
-    done
+    # 精确判定：tool 在 fork holder 后写 workdir/HOLDER（PID）。starttime 判据会因
+    # fork 早于 shell 2 jiffies 把本次 holder 当“历史”跳过（实测 starttime 9566 < 9568）。
+    # 只认 HOLDER 里的 PID；没有该文件就一只都不杀（fail-safe，重启回收）。
+    _hpid=$(cat "$(dirname "$OUT")/HOLDER" 2>/dev/null | tr -d ' \n')
+    case "$_hpid" in ''|*[!0-9]*) _hpid="";; esac
+    if [ -z "$_hpid" ]; then
+        log "[!] 无 HOLDER pid 标记：无法证明是本次 holder，不杀（重启后回收）"
+    else
+        for _q in $(pidof tool 2>/dev/null); do
+            [ "$(readlink /proc/$_q/exe 2>/dev/null)" = "$_SELFDIR/tool" ] || continue
+            if [ "$_q" = "$_hpid" ]; then
+                _h="$_h $_q"
+            else
+                log "[!] 跳过历史 holder $_q（非本次运行，HOLDER=$_hpid，不杀）"
+            fi
+        done
+        for _p in $_h; do
+            case " $_ancestors " in
+                *" $_p "*) continue ;;
+            esac
+            kill -9 "$_p" 2>/dev/null && log "[*] killed holder $_p"
+        done
+    fi
     log "[*] holders now: $(pidof tool 2>/dev/null)"
 fi
 
@@ -402,3 +407,4 @@ for _p in /data/data/com.android.providers.contacts /data/data/com.android.provi
     [ -d "$_p" ] || continue
     if restorecon -R "$_p" 2>/dev/null; then log "[*] restorecon: $_p"; fi
 done
+

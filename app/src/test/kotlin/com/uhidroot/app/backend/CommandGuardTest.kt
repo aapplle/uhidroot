@@ -30,11 +30,12 @@ class CommandGuardTest {
         assertFalse(cmd.contains("no-tracefs"))
     }
 
-    /** 每次运行结束都把日志复制到 /sdcard/Download/uhidroot/，方便没有 adb 的用户取回。 */
+    /** 正式版已完整剔除 prerelease 的 Download 日志导出。 */
     @Test
-    fun `log export is always appended`() {
+    fun `download log export is gone`() {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings())
-        assertTrue(cmd.contains("/sdcard/Download/uhidroot"))
+        assertFalse(cmd.contains("/sdcard/Download"))
+        assertFalse(cmd.contains("[log] 已导出"))
     }
 
     @Test
