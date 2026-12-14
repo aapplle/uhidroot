@@ -39,6 +39,15 @@ class LateLoadScriptTest {
     }
 
     @Test
+    fun `ksud temp copy is a single mktemp file cleaned by rm`() {
+        val text = script().readText()
+        assertTrue(text.contains("KS_TMP=$(mktemp \"\$_tbase/uhidroot-ksud.XXXXXX\" 2>/dev/null)"))
+        assertFalse(text.contains("$(mktemp -d"))
+        assertFalse(text.contains("KS_TMPDIR"))
+        assertTrue(text.contains("for _od in /data/local/tmp/uhidroot-ksud.*; do"))
+    }
+
+    @Test
     fun `guard unload happens before any other work`() {
         /* 已上锁设备上，从提权到 rmmod 之间的窗口会被 root_check 抓到并发 kevent；
          * 卸载越早越好，所以它必须排在第一条 === 日志之前。 */

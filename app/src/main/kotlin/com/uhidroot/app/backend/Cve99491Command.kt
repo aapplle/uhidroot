@@ -106,6 +106,9 @@ object Cve99491Command {
         sb.append("wp=\$(cat ").append(w).append("/watchdog.pid 2>/dev/null); ")
         sb.append("case \"\$wp\" in ''|*[!0-9]*) ;; *) kill \"\$wp\" 2>/dev/null ;; esac; ")
         sb.append("rm -f ").append(w).append("/watchdog.pid 2>/dev/null; ")
+        /* 收尾：Shizuku 的 uid2000 shell 对 /data/local/tmp 有写权限，可 unlink 该文件；*/
+        /* enforcing 后的 uid0 shell 域做不到，所以在这里由外层 shell 当次清掉。 */
+        sb.append("rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* 2>/dev/null || true; ")
         sb.append("echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg 2>/dev/null; ")
         /* SELinux 自检：读取 tool.log / late-load.txt 里的真实状态，而不是外层 shell 的 attr/current。
          * tool.log 按最后一个 "run ts=" 标记截取本次运行，避免 append-only 日志里的旧失败污染本次判断。 */

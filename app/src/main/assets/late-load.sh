@@ -22,7 +22,6 @@ rm -f "$OUT.fakestatus-failed" "$OUT.fakestatus-unverified" "$OUT.status-prewarm
 SIGF=/proc/sys/kernel/module_sig_enforce
 SIGV=""
 KS_TMP=""
-KS_TMPDIR=""
 KM=""
 KM_PID=""
 _CLEANED=0
@@ -42,7 +41,6 @@ cleanup() {
     _CLEANED=1
     stop_kmsg_reader
     [ -n "$KS_TMP" ] && rm -f "$KS_TMP" 2>/dev/null
-    [ -n "$KS_TMPDIR" ] && rmdir "$KS_TMPDIR" 2>/dev/null
     [ -n "$KM" ] && rm -f "$KM" 2>/dev/null
     if [ -n "$SIGV" ] && [ -e "$SIGF" ]; then
         if echo "$SIGV" > "$SIGF" 2>/dev/null && [ "$(cat "$SIGF" 2>/dev/null)" = "$SIGV" ]; then
@@ -133,6 +131,12 @@ log "[*] panic knobs untouched (factory default)"
 KSUD=""
 KSUD_SRC=""
 SRC="self"
+# 旧版本/上轮可能留下 uhidroot-ksud.*（空目录或单文件）：enforcing 下 shell
+# 域无权删；此时仍为 permissive（模块尚未加载），先清掉上次残留。
+for _od in /data/local/tmp/uhidroot-ksud.*; do
+    [ -e "$_od" ] || [ -L "$_od" ] || continue
+    rm -rf "$_od" 2>/dev/null
+done
 for d in /data/app/*/"$MGR_PKG" /data/app/*/"$MGR_PKG"-* \
          /data/app/"$MGR_PKG" /data/app/"$MGR_PKG"-*; do
     [ -d "$d" ] || continue
@@ -147,27 +151,27 @@ done
 if [ -n "$KSUD_SRC" ]; then
     # Always /data/local/tmp: after the module is loaded (enforcing) the shell
     # domain cannot traverse /data/adb, so exec of a temp copy there fails 127.
-    # mktemp -d + umask 077 gives a private random 0700 dir (no predictable name).
+    # Single mktemp FILE, not a dir: after enforcing rm -f still works but rmdir
+    # is denied (empty dirs leaked). 0600/0700 random name avoids predictability.
     _tbase=/data/local/tmp
     if command -v mktemp >/dev/null 2>&1; then
-        KS_TMPDIR=$(mktemp -d "$_tbase/uhidroot-ksud.XXXXXX" 2>/dev/null)
+        KS_TMP=$(mktemp "$_tbase/uhidroot-ksud.XXXXXX" 2>/dev/null)
     fi
-    if [ -z "$KS_TMPDIR" ]; then
-        KS_TMPDIR="$_tbase/uhidroot-ksud.$$"
-        ( umask 077; mkdir "$KS_TMPDIR" 2>/dev/null ) || KS_TMPDIR=""
+    if [ -z "$KS_TMP" ]; then
+        KS_TMP="$_tbase/uhidroot-ksud.$$"
+        ( umask 077; set -C; : > "$KS_TMP" 2>/dev/null ) || KS_TMP=""
     fi
-    if [ -n "$KS_TMPDIR" ]; then
-        KS_TMP="$KS_TMPDIR/ksud"
+    if [ -n "$KS_TMP" ]; then
         if cp -f "$KSUD_SRC" "$KS_TMP" 2>/dev/null && chmod 700 "$KS_TMP" 2>/dev/null; then
             KSUD="$KS_TMP"
             log "[*] ksud source: $KSUD_SRC (manager package)"
         else
             rm -f "$KS_TMP" 2>/dev/null
             KS_TMP=""
-            log "[!] failed to copy manager ksud to private temp dir"
+            log "[!] failed to copy manager ksud to private temp file"
         fi
     else
-        log "[!] cannot create private temp dir; manager ksud not copied"
+        log "[!] cannot create private temp file; manager ksud not copied"
     fi
 fi
 if [ -z "$KSUD" ]; then
@@ -407,4 +411,3 @@ for _p in /data/data/com.android.providers.contacts /data/data/com.android.provi
     [ -d "$_p" ] || continue
     if restorecon -R "$_p" 2>/dev/null; then log "[*] restorecon: $_p"; fi
 done
-
