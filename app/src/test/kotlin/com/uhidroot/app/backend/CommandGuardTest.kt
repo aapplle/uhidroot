@@ -39,6 +39,15 @@ class CommandGuardTest {
     }
 
     @Test
+    fun `kmsg breadcrumbs suppress redirection errors and su warning is not duplicated`() {
+        val cmd = Cve99491Command.build("/data/app/x", ToolSettings(softReboot = true))
+        assertTrue(cmd.contains("{ echo \"CVE99491 run-start\" > /dev/kmsg; } 2>/dev/null"))
+        assertTrue(cmd.contains("{ echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg; } 2>/dev/null"))
+        assertTrue(cmd.split("> /dev/kmsg 2>/dev/null").size == 2) // only the watchdog line remains unguarded
+        assertTrue(cmd.split("su 未就绪").size == 2)
+    }
+
+    @Test
     fun `breadcrumbs and watchdog are always present`() {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings())
         assertTrue(cmd.contains("CVE99491 run-start"))

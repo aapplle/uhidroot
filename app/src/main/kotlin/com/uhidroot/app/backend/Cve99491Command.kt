@@ -75,7 +75,7 @@ object Cve99491Command {
         sb.append(" || { echo \"[fail] stage files missing or unreadable\"; exit 1; }")
         /* 内核面包屑：硬复位后 last_kmsg/minidump 里能看到最后一条，弥补 tool.log 被复位截断。
          * /dev/kmsg 在 shell 域常被 SELinux 拒绝（2>/dev/null 吞掉即可），permissive 后通常可写。 */
-        sb.append(" ; echo \"CVE99491 run-start\" > /dev/kmsg 2>/dev/null")
+        sb.append(" ; { echo \"CVE99491 run-start\" > /dev/kmsg; } 2>/dev/null")
         sb.append(" ; ( n=0; while [ \$n -lt 40 ]; do sleep 3; n=\$((n+3)); ")
         sb.append("echo \"CVE99491 alive \${n}s\" > /dev/kmsg 2>/dev/null; done ) >/dev/null 2>&1 & ")
         /* pid 文件放 workdir 而不是 /tmp：/data/local/tmp 是 shell 可写的共享目录，
@@ -111,7 +111,7 @@ object Cve99491Command {
         /* 收尾：Shizuku 的 uid2000 shell 对 /data/local/tmp 有写权限，可 unlink 该文件；*/
         /* enforcing 后的 uid0 shell 域做不到，所以在这里由外层 shell 当次清掉。 */
         sb.append("rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* 2>/dev/null || true; ")
-        sb.append("echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg 2>/dev/null; ")
+        sb.append("{ echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg; } 2>/dev/null; ")
         /* SELinux 自检：读取 tool.log / late-load.txt 里的真实状态，而不是外层 shell 的 attr/current。
          * tool.log 按最后一个 "run ts=" 标记截取本次运行，避免 append-only 日志里的旧失败污染本次判断。 */
         sb.append("ctx=\$(cat /proc/self/attr/current 2>/dev/null); ")
@@ -189,7 +189,7 @@ object Cve99491Command {
             sb.append("su -c 'setprop ctl.restart zygote'; zrc=\$?; ")
             sb.append("if [ \"\$zrc\" -eq 0 ]; then echo \"[done] soft-reboot via ctl.restart zygote\"; ")
             sb.append("else echo \"[warn] ctl.restart zygote rc=\$zrc\"; warn=1; fi; fi; ")
-            sb.append("else echo \"[warn] su 未就绪：若管理器里开启了「限制 shell」(shell_su_adb_only)，可能是误报\"; warn=1; fi; ")
+            sb.append("fi; ")
         }
         sb.append("echo \"[done] soft-reboot requested=").append(settings.softReboot).append("\"; ")
         /* 退出码不再无条件 0：任一可达性目标未达成（模块未加载 / su 未就绪 / 软重启全失败）
