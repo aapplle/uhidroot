@@ -396,4 +396,3 @@ if [ -z "$(ls /system/bin/su 2>/dev/null)" ]; then
 fi
 log "[+] su=$(ls -l /system/bin/su 2>/dev/null | head -1)"
 sync
-
