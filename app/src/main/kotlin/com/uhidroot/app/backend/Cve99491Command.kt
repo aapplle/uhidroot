@@ -52,8 +52,9 @@ object Cve99491Command {
          * 只做 unlink（rm -f）：路径消失后 cp 会创建新 inode，驻留进程继续用旧 inode。
          * 千万不要 kill 那个驻留进程——它占着内核侧仍被引用的槽位，杀掉会踩到悬空指针（实测导致内核 panic）。 */
         sb.append("; rm -f ").append(w).append("/tool ").append(w).append("/profile.json ").append(w).append("/late-load.sh")
-        /* 陈旧的 soft-reboot.flag 不再作为“已软重启”的依据；每次运行前清掉，避免残留文件跳过软重启。 */
-        sb.append("; rm -f ").append(w).append("/soft-reboot.flag")
+        /* late-load 成功加载时会自己重启 manager（ksud late-load 的 Restarting KernelSU Manager）；
+         * 用 manager-started 标记避免外层再 monkey 一次造成“已跳转后又刷新/二跳”。 */
+        sb.append("; rm -f ").append(w).append("/late-load.txt.manager-started")
         /* 持久化标定档：某次跑出离谱深度（如 3136）后会被后续每次运行读入，
          * 把喷发量放大到不可控，导致"越跑越失败"且重启/重装都不恢复。 */
         sb.append("; rm -f ").append(w).append("/reclaim-calib")
@@ -160,10 +161,11 @@ object Cve99491Command {
             return sb.toString()
         }
 
+        sb.append("if [ -f ").append(w).append("/late-load.txt.manager-started ]; then echo \"[done] manager restarted by ksud late-load\"; else ")
         sb.append("monkey -p ").append(quote(manager))
         sb.append(" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
         sb.append(" || am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ")
-        sb.append(quote(manager)).append(" >/dev/null 2>&1; ")
+        sb.append(quote(manager)).append(" >/dev/null 2>&1; fi; ")
         sb.append("k=\$(grep -c ^kernelsu /proc/modules); ")
         sb.append("if [ \"\$k\" -eq 0 ]; then echo \"[warn] kernelsu module not loaded\"; warn=1; ")
         sb.append("else echo \"[done] kernelsu=\$k\"; fi; ")

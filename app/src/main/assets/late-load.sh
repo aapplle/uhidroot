@@ -290,7 +290,7 @@ else
             grep -q "^kernelsu " /proc/modules && break
             i=$((i+1)); sleep 0.3
         done
-        if grep -q "^kernelsu " /proc/modules; then log "[+] loaded rc=$rc"; return 0; fi
+        if grep -q "^kernelsu " /proc/modules; then log "[+] loaded rc=$rc"; : > "$OUT.manager-started" 2>/dev/null; return 0; fi
         log "[-] not loaded rc=$rc"; return 1
     }
     OK=0

@@ -31,6 +31,8 @@ class Cve99491CommandTest {
         )
         assertTrue(cmd.contains("MGR_PKG='com.sukisu.ultra'"))
         assertTrue(cmd.contains("monkey -p 'com.sukisu.ultra'"))
+        assertTrue(cmd.contains("late-load.txt.manager-started"))
+        assertTrue(cmd.contains("manager restarted by ksud late-load"))
         /* 软重启路径改为动态解析 ksud，并保留 zygote 回退与失败告警（rc=126 不再被当成功） */
         assertTrue(cmd.contains("soft-reboot"))
         assertTrue(cmd.contains("ctl.restart zygote"))
