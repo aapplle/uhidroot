@@ -14,42 +14,10 @@ class ManagerScannerTest {
     ) = ManagerCandidate(pkg, label, hasKsud, builtin)
 
     @Test
-    fun `resolvePackages keeps builtin order when nothing chosen`() {
-        assertEquals(ManagerScanner.BUILTIN, ManagerScanner.resolvePackages(null))
-        assertEquals(ManagerScanner.BUILTIN, ManagerScanner.resolvePackages(""))
-        assertEquals(ManagerScanner.BUILTIN, ManagerScanner.resolvePackages("  "))
-    }
-
-    @Test
-    fun `resolvePackages puts chosen builtin first`() {
-        assertEquals(
-            listOf(
-                "me.weishu.kernelsu",
-                "me.weishu.kernelsu.pr",
-                "com.sukisu.ultra.pr",
-                "com.sukisu.ultra",
-                "com.resukisu.resukisu",
-                "org.bakasu.bakasu",
-                "com.kowx712.supermanager",
-                "me.bmax.apatch",
-            ),
-            ManagerScanner.resolvePackages("me.weishu.kernelsu"),
-        )
-    }
-
-    @Test
     fun `builtin list covers SukiSU Ultra, its PR build, and APatch`() {
         assertTrue("com.sukisu.ultra" in ManagerScanner.BUILTIN)
         assertTrue("com.sukisu.ultra.pr" in ManagerScanner.BUILTIN)
         assertTrue("me.bmax.apatch" in ManagerScanner.BUILTIN)
-    }
-
-    @Test
-    fun `resolvePackages puts chosen custom package first`() {
-        assertEquals(
-            listOf("custom.pkg") + ManagerScanner.BUILTIN,
-            ManagerScanner.resolvePackages("custom.pkg"),
-        )
     }
 
     @Test

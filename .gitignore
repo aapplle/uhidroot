@@ -1,4 +1,3 @@
-/ghostlock
 local.properties
 .gradle/
 .idea/
@@ -6,7 +5,6 @@ local.properties
 cmake-build-*/
 *.iml
 app/build/
-libghostlock.so
 libextract.so
 build/
 /.build/
@@ -18,4 +16,3 @@ target/
 *.keystore
 /.codex/
 /src/.codex/config.toml
-/ghostlock *

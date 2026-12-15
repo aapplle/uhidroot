@@ -54,9 +54,4 @@ object ManagerScanner {
         .thenByDescending { it.hasKsud }
         .thenBy { it.label.lowercase() }
 
-    /** Chosen package first, then the rest of the built-ins in priority order。
-     *  生产路径已不再调用（原调用者 resolveDaemonBinary 已删），保留给单测覆盖优先级逻辑。 */
-    fun resolvePackages(chosen: String?): List<String> =
-        if (chosen.isNullOrBlank()) BUILTIN
-        else listOf(chosen) + BUILTIN.filter { it != chosen }
 }

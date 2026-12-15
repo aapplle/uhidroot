@@ -51,6 +51,7 @@ class UhidrootViewModel(
 ) : ViewModel() {
     private val effectChannel = Channel<UhidrootEffect>(Channel.BUFFERED)
     private val mutableState = MutableStateFlow(UhidrootUiState())
+    private val logLineBuffer = ArrayDeque<UhidrootLogLine>()
     private var initialized = false
     private val running = AtomicBoolean(false)
     private val formatLog = FormatLogUseCase()
@@ -690,13 +691,11 @@ class UhidrootViewModel(
         val tagged = if (line.startsWith("result:")) "<k> " + line else line
         val entry = formatLog(tagged)
         val uiLine = UhidrootLogLine(entry.text, entry.tone)
-        mutableState.update { state ->
-            val next = if (state.logLines.size >= MAX_LOG_LINES) {
-                state.logLines.takeLast(MAX_LOG_LINES - 1) + uiLine
-            } else {
-                state.logLines + uiLine
-            }
-            state.copy(logLines = next)
+        synchronized(logLineBuffer) {
+            if (logLineBuffer.size >= MAX_LOG_LINES) logLineBuffer.removeFirst()
+            logLineBuffer.addLast(uiLine)
+            val next = logLineBuffer.toList()
+            mutableState.update { state -> state.copy(logLines = next) }
         }
     }
 

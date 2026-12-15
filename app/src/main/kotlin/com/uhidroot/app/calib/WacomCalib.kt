@@ -100,16 +100,6 @@ internal object WacomCalib {
         "6.18" to (0xb87c5ccbL to 0x76675260L),
     )
 
-    /** 由 release 取内核家族（"6.18.21-android17-…" → "6.18"）。 */
-    private fun familyOf(release: String): String? {
-        val ver = release.substringBefore('-')
-        val parts = ver.split('.')
-        if (parts.size < 2) return null
-        val maj = parts[0].toIntOrNull() ?: return null
-        val min = parts[1].toIntOrNull() ?: return null
-        return "$maj.$min"
-    }
-
     /** 结果：[json] 是可直接下发的 profile，[problems] 非空即不合格。 */
     data class Built(
         val json: String,
@@ -161,7 +151,6 @@ internal object WacomCalib {
      * @param image    kernel 段的原始字节（file_off = va - relativeBase）
      * @param symbols  kallsyms 结果（名字 -> 绝对地址）
      * @param btf      镜像内嵌 BTF；null 时结构体偏移无从推导，直接不合格
-     * @param credSiteOverride 高级面板手填的 cred 分配点低 21 位，非 0 时优先
      */
     fun build(
         template: String,
@@ -171,7 +160,6 @@ internal object WacomCalib {
         relativeBase: Long,
         symbols: Map<String, Long>,
         btf: Btf?,
-        credSiteOverride: Int = 0,
         /* 本项目的 tool 以 CVE99491_SPRAY_UDP=1 运行：几何规则是 spray_len + 48 >= input_dev_size。 */
         udpSpray: Boolean = true,
     ): Built {
@@ -224,7 +212,7 @@ internal object WacomCalib {
             /* KCFI typeid 按家族取实测值（见 [KCFI_BY_FAMILY]）。旧实现只在
              * release 与模板不同时打一条"从模板继承，请自行核对"的 note —— 那正是
              * 6.18 会拿到 6.6 typeid 的原因。 */
-            val fam = familyOf(release)
+            val fam = com.uhidroot.app.backend.KernelFamily.of(release)
             val kcfi = KCFI_BY_FAMILY[fam]
             if (kcfi != null) {
                 putNum("kcfi_handle_events", kcfi.first)
@@ -468,7 +456,7 @@ internal object WacomCalib {
         }
 
         // ---- cred 分配点：prepare_creds 里第一条 BL -> kmem_cache_alloc*，取 pc+4 低 21 位 ---
-        val site = if (credSiteOverride != 0) credSiteOverride else credAllocSite(image, relativeBase, symbols)
+        val site = credAllocSite(image, relativeBase, symbols)
         if (site == 0) {
             // ThinLTO 把 cred_jar 的 slab 分配内联进 prepare_creds 时，函数里没有 BL 形状可言。
             // 这不是致命错误：oracle 关掉，链路退到确定性回收（6.6 真机每次也是这条路）。
@@ -476,7 +464,6 @@ internal object WacomCalib {
             notes.add("cred alloc site not found (slab path inlined); the kmem oracle stays off and the chain falls back to deterministic reclaim")
         } else {
             putNum("cred_site_low21", site.toLong())
-            if (credSiteOverride != 0) notes.add("cred_site_low21 taken from the advanced field")
         }
 
         // OnePlus bring-up: c_off_fake comes from the template, but the forged cred blob has to

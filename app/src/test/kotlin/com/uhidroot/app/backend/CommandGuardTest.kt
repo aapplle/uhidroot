@@ -14,7 +14,7 @@ import org.junit.Test
 class CommandGuardTest {
 
     /** 跳过 setcon 的开关已移除：它会让 shell 停在 SECINITSID_KERNEL，
-     *  在 kernel 域创建的文件会落成 unlabeled（一加12 拨号闪退即由此而来）。 */
+     *  在 kernel 域创建的文件会落成 unlabeled（曾导致拨号闪退）。 */
     @Test
     fun `skip setcon is gone for good`() {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings())

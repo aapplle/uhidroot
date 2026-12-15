@@ -59,10 +59,8 @@ object Cve99491Command {
         /* 持久化标定档：某次跑出离谱深度（如 3136）后会被后续每次运行读入，
          * 把喷发量放大到不可控，导致"越跑越失败"且重启/重装都不恢复。 */
         sb.append("; rm -f ").append(w).append("/reclaim-calib")
-        /* late-load.sh 会把管理器的 libksud.so 拷成 /data/local/tmp/ksud.<pid>（5.2 MB/次）。
-         * 它的 EXIT trap 理论上会删，但实测有漏（多次运行攒了 12 个 60 MB）——每次运行前兜底清一次。 */
-        /* /data/adb is root-only: as the Shizuku shell (uid 2000) rm returns EACCES
-         * (exit 1).  This cleanup is best-effort and must never break the && stage chain. */
+        /* ksud 临时副本（单 mktemp 文件）在 /data/local/tmp/uhidroot-ksud.*；正常路径会自删，
+         * 历史上有漏——每次运行前兜底清一次（best-effort，不能打断 && stage 链）。 */
         sb.append("; rm -rf /data/local/tmp/uhidroot-ksud.* /data/local/tmp/ksud.* 2>/dev/null || true")
         sb.append(" && cp ").append(b).append("/tool ").append(w).append("/tool")
         sb.append(" && cp ").append(b).append("/profile.json ").append(w).append("/profile.json")
