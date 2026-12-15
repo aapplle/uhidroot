@@ -26,8 +26,8 @@ class LateLoadScriptTest {
     fun `pid expansions are not swallowed`() {
         val text = script().readText()
         assertTrue("缺少 _p=$$（祖先 PID 基线）", text.contains("_p=$$"))
-        assertTrue("缺少 /proc/$$/stat（本次运行 starttime 基线）", text.contains("/proc/$$/stat"))
-        assertFalse("出现了被吞成单 $ 的 /proc/$/stat", text.contains("/proc/$/stat"))
+        assertFalse("旧 starttime 判据已删，不得回来", text.contains("/proc/$$/stat"))
+        assertFalse("旧 _self_start 变量已删，不得回来", text.contains("_self_start"))
     }
 
     @Test

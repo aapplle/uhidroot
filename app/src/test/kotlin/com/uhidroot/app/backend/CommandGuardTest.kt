@@ -1,6 +1,7 @@
 package com.uhidroot.app.backend
 
 import com.uhidroot.app.domain.model.ToolSettings
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,8 +44,10 @@ class CommandGuardTest {
         val cmd = Cve99491Command.build("/data/app/x", ToolSettings(softReboot = true))
         assertTrue(cmd.contains("{ echo \"CVE99491 run-start\" > /dev/kmsg; } 2>/dev/null"))
         assertTrue(cmd.contains("{ echo \"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg; } 2>/dev/null"))
-        assertTrue(cmd.split("> /dev/kmsg 2>/dev/null").size == 2) // only the watchdog line remains unguarded
-        assertTrue(cmd.split("su 未就绪").size == 2)
+        assertFalse(cmd.contains("\"CVE99491 run-start\" > /dev/kmsg 2>/dev/null"))
+        assertFalse(cmd.contains("\"CVE99491 tool-exit rc=\$rc\" > /dev/kmsg 2>/dev/null"))
+        assertTrue(cmd.contains("\"CVE99491 alive \${n}s\" > /dev/kmsg 2>/dev/null"))
+        assertEquals(1, Regex("su 未就绪").findAll(cmd).count())
     }
 
     @Test

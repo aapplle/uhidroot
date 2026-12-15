@@ -11,7 +11,7 @@ import java.io.File
 
 /**
  * 参数与配置档的存储：参数放 SharedPreferences，配置档放 filesDir/profiles/。
- * 内置档来自 assets/profiles/index.json 索引及对应文件（精确内置 → templates/<family>.json → assets/profile.json 最后兜底），
+ * 内置档来自 assets/profiles/index.json 索引及对应文件（assets/profile.json 是未命中时的兜底模板），
  * 导入档为用户粘贴或导入的 JSON。
  */
 class ProfileStore(context: Context) {
@@ -131,10 +131,11 @@ class ProfileStore(context: Context) {
             val text = profileText(activeName())
             if (text.isNotBlank()) return text
         }
-        /* 内置档：精确内置 → 同家族专属模板 → 6.6 旧兜底（最后手段）。 */
+        /* 内置档：优先用与本机内核精确匹配的那一份，命中不了才回落到兜底模板。 */
         val running = System.getProperty("os.version") ?: ""
         builtinMatch(running)?.let { return it.text }
-        return familyTemplate(running) ?: builtinText()
+        val fallback = builtinText()
+        return fallback
     }
 
     /** 界面上显示"当前用的是哪个档"（内置命中 / 兜底 / 用户导入）。 */
@@ -148,9 +149,8 @@ class ProfileStore(context: Context) {
 
     fun entries(): List<ProfileEntry> {
         val list = mutableListOf<ProfileEntry>()
-        /* 「内置（当前内核）」这一行展示实际会用的那份：精确内置 → 同家族模板 → 兜底 */
-        val running = System.getProperty("os.version") ?: ""
-        val builtin = builtinMatch(running)?.text ?: familyTemplate(running) ?: builtinText()
+        /* 「内置（当前内核）」这一行展示实际会用的那份：命中内置档时用它 */
+        val builtin = builtinMatch(System.getProperty("os.version") ?: "")?.text ?: builtinText()
         list += ProfileEntry(
             name = BUILTIN,
             builtin = true,

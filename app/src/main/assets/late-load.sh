@@ -330,21 +330,6 @@ while [ "$_p" -gt 1 ]; do
     _ancestors="$_ancestors $_p"
 done
 _SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
-# 只清理"本次运行启动"的 holder：用 /proc/<pid>/stat 第 22 列（starttime，单位 jiffies）
-# 与本 shell 的 starttime 比较。历史上 abort_armed_and_park 留下的 PARKED holder 仍在
-# 内核侧占着被引用的槽位，杀它等于踩悬空指针；此前仅靠 rm -f 让 exe 变 "(deleted)" 才没命中，
-# 属于未声明的副作用，这里改为显式判定。
-_self_start=$(awk '{print $22}' /proc/$$/stat 2>/dev/null)
-log "[*] self_start=$_self_start（本次运行 holder 判定基线）"
-# 判据不可用时必须 fail-safe：self_start 为空会让下面的"跳过历史 holder"恒假，
-# 于是连上一次 abort 留下的 PARKED holder 也会被 kill（踩悬空指针 -> panic）。
-_skip_all=""
-case "$_self_start" in
-    ''|*[!0-9]*)
-        log "[!] self_start 读取失败：保留全部 holder，不杀（重启后回收）"
-        _h=""
-        _skip_all=1;;
-esac
 # 杀 holder 之前必须确认 outq 已经 disarm：holder 持有 anchor/pad fd，outq[0] 若仍指向
 # 内核对象，关闭 fd 会让 uhid_char_release() 对它 kfree()（实测导致 panic）。
 # tool 在 disarm 成功时打印 "[+] outq disarmed"；没有这行说明 disarm 没跑到或失败了，
@@ -358,8 +343,8 @@ _DISARM_MARK="$(dirname "$OUT")/DISARMED"
 if [ -f "$_DISARM_MARK" ]; then
     _disarmed=1
 fi
-if [ "$_disarmed" != 1 ] || [ -n "$_skip_all" ]; then
-    log "[!] 不杀 holder（disarmed=$_disarmed self_start=$_self_start）：重启后回收"
+if [ "$_disarmed" != 1 ]; then
+    log "[!] 不杀 holder（disarmed=$_disarmed）：重启后回收"
     log "[*] holders now: $(pidof tool 2>/dev/null)"
 else
     _h=""

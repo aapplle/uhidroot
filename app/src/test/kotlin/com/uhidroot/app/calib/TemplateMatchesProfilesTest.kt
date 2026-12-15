@@ -58,8 +58,9 @@ class TemplateMatchesProfilesTest {
             val fam = tf.name.removeSuffix(".json")
             val tpl = readJson(tf)
             val profiles = byFamily[fam].orEmpty()
-            /* 数据驱动：每个受支持家族都要求至少 2 个同家族内置档互相印证，不设特例。 */
-            assertTrue(fam + " 缺少同家族内置档（至少 2 个，实际 " + profiles.size + "）", profiles.size >= 2)
+            /* 精确家族样本数：6.6=23 / 6.12=10 / 6.18=2（防删档/假绿）。 */
+            val expectedCount = mapOf("6.6" to 23, "6.12" to 10, "6.18" to 2)[fam] ?: -1
+            assertEquals(fam + " 同家族内置档数量（实际 " + profiles.size + "）", expectedCount, profiles.size)
             assertEquals(fam + " 模板键集合", tpl.keys, profiles.first().keys)
             for (k in tpl.keys.filter(::compared)) {
                 val want = profiles.map { it[k] }.distinct()
