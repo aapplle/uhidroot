@@ -44,7 +44,6 @@ class LateLoadScriptTest {
         assertTrue(text.contains("KS_TMP=$(mktemp \"\$_tbase/uhidroot-ksud.XXXXXX\" 2>/dev/null)"))
         assertFalse(text.contains("$(mktemp -d"))
         assertFalse(text.contains("KS_TMPDIR"))
-        assertTrue(text.contains("for _od in /data/local/tmp/uhidroot-ksud.*; do"))
     }
 
     @Test

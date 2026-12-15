@@ -51,7 +51,8 @@ object Cve99491Command {
          * 它映射着 <workDir>/tool，直接 cp 会得到 Text file busy (ETXTBSY)。
          * 只做 unlink（rm -f）：路径消失后 cp 会创建新 inode，驻留进程继续用旧 inode。
          * 千万不要 kill 那个驻留进程——它占着内核侧仍被引用的槽位，杀掉会踩到悬空指针（实测导致内核 panic）。 */
-        sb.append("; rm -f ").append(w).append("/tool ").append(w).append("/profile.json ").append(w).append("/late-load.sh")
+        /* profile.json 不 rm：后面的 cp -f 会覆盖，失败时 && 链也会中止（6.1 前就无此必要）。 */
+        sb.append("; rm -f ").append(w).append("/tool ").append(w).append("/late-load.sh")
         /* late-load 成功加载时会自己重启 manager（ksud late-load 的 Restarting KernelSU Manager）；
          * 用 manager-started 标记避免外层再 monkey 一次造成“已跳转后又刷新/二跳”。 */
         sb.append("; rm -f ").append(w).append("/late-load.txt.manager-started")

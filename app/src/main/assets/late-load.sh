@@ -131,12 +131,6 @@ log "[*] panic knobs untouched (factory default)"
 KSUD=""
 KSUD_SRC=""
 SRC="self"
-# 旧版本/上轮可能留下 uhidroot-ksud.*（空目录或单文件）：enforcing 下 shell
-# 域无权删；此时仍为 permissive（模块尚未加载），先清掉上次残留。
-for _od in /data/local/tmp/uhidroot-ksud.*; do
-    [ -e "$_od" ] || [ -L "$_od" ] || continue
-    rm -rf "$_od" 2>/dev/null
-done
 for d in /data/app/*/"$MGR_PKG" /data/app/*/"$MGR_PKG"-* \
          /data/app/"$MGR_PKG" /data/app/"$MGR_PKG"-*; do
     [ -d "$d" ] || continue
