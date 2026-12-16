@@ -10,7 +10,7 @@ import java.io.File
  * 内置档的「内核家族断言」必须成立：v6.4 起 checkreqprot 被移除、initialized 从 +2
  * 移到 +1，档里的 selinux_initialized_off 必须与 release 的家族一致。
  *
- * 内置档只覆盖受支持的 6.6 / 6.12 / 6.18 三个家族（共 35 档）。旧内核（< 6.4）规则
+ * 内置档只覆盖受支持的 6.6 / 6.12 / 6.18 三个家族（共 39 档）。旧内核（< 6.4）规则
  * 保留用于导入档校验，这里用合成的 5.15 release 验证跨家族档会被拒绝。
  */
 class BuiltinProfileFamilyTest {
@@ -27,7 +27,7 @@ class BuiltinProfileFamilyTest {
     @Test
     fun `no builtin profile violates the kernel family rule`() {
         val files = profiles()
-        assertEquals("内置档应为受支持家族的 35 档", 35, files.size)
+        assertEquals("内置档应为受支持家族的 39 档", 39, files.size)
         val bad = ArrayList<String>()
         for (f in files) {
             val release = Regex("\"release\"\\s*:\\s*\"([^\"]+)\"").find(f.readText())

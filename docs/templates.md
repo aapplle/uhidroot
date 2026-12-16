@@ -8,11 +8,11 @@
 
 | 家族 | 模板 | 内置档 | SoC | 验证状态 |
 |---|---|---|---|---|
-| 6.6 | `templates/6.6.json` | 23 份 | SM8750（骁龙 8 Elite） | `VALIDATED`；一加 13（PJZ110）真机跑通 |
-| 6.12 | `templates/6.12.json` | 10 份 | SM8850（骁龙 8 Elite Gen 5） | `VALIDATED`；有独立真机成功记录 |
-| 6.18 | `templates/6.18.json` | 2 份 | 骁龙 8 Elite Gen 6（8ee6） | `VALIDATED`；有外部真机成功记录 |
+| 6.6 | `templates/6.6.json` | 25 份 | SM8750（骁龙 8 Elite） | `VALIDATED`；一加 13（PJZ110）真机跑通 |
+| 6.12 | `templates/6.12.json` | 11 份 | SM8850（骁龙 8 Elite Gen 5） | `VALIDATED`；有独立真机成功记录 |
+| 6.18 | `templates/6.18.json` | 3 份 | 骁龙 8 Elite Gen 6（8ee6） | `VALIDATED`；有外部真机成功记录 |
 
-合计：3 份模板、35 份内置档（23 + 10 + 2）。
+合计：3 份模板、39 份内置档（25 + 11 + 3）。
 
 `KernelFamily.VALIDATED = {6.6, 6.12, 6.18}`。执行闸门只放行这些已验证家族，
 **没有「允许在未验证内核上执行」开关或任何绕过入口**。
