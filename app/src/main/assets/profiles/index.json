@@ -235,6 +235,12 @@
       "file": "profiles/g5489049a8442.json",
       "kernel_key": "g5489049a8442",
       "source": "PYB110_17.0.2.301(CN01)"
+    },
+    {
+      "release": "6.12.38-android16-5-g1ad7be92b3ed-ab16465661-4k",
+      "file": "profiles/g1ad7be92b3ed.json",
+      "kernel_key": "g1ad7be92b3ed",
+      "source": "NX809J_12.0.18"
     }
   ]
 }

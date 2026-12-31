@@ -1,12 +1,12 @@
 # uhidroot · 支持范围与进展
 
-> 文档版本：随 1.4.2 稳定版更新（内置 39 个内核 build 配置档）
+> 文档版本：随 1.4.2 稳定版更新（内置 40 个内核 build 配置档）
 >
 > 定位：CVE-2026-99491 分支（uhid/wacom 链 + ToolSerial KASLR 泄露），非 op13 临时 root 定制分支
 >
-> 平台范围：欧加真（OPPO / OnePlus / realme）骁龙 8 Elite（SM8750）、骁龙 8 Elite Gen 5（SM8850）与骁龙 8 Elite Gen 6（8ee6）
+> 平台范围：欧加真（OPPO / OnePlus / realme）与红魔（nubia，NX809J）骁龙 8 Elite（SM8750）、骁龙 8 Elite Gen 5（SM8850）与骁龙 8 Elite Gen 6（8ee6）
 >
-> 支持内核家族：6.6 / 6.12 / 6.18（共 3 份家族模板、39 份内置档）
+> 支持内核家族：6.6 / 6.12 / 6.18（共 3 份家族模板、40 份内置档）
 
 ---
 
@@ -16,7 +16,7 @@
 |---|---|
 | 跨系统版本 / 跨内核 build 的自动标定 | ✅ 已实现（按内核 build 精确匹配，无需手动标定） |
 | 6.6（SM8750）内置 | ✅ 25 个内核 build |
-| 6.12（SM8850）内置 | ✅ 11 个内核 build |
+| 6.12（SM8850）内置 | ✅ 12 个内核 build |
 | 6.18（8ee6）内置 | ✅ 3 个内核 build |
 | **一加 13**（PJZ110，6.6）真机可用 | ✅ 真机跑通（多个内核 build） |
 | 6.12 / 6.18 真机验证 | ✅ 有独立真机成功记录（见 §2 说明） |
@@ -59,17 +59,17 @@
 
 | 家族 | 标定样本机型代号 | 内核 build 数 | 验证记录 |
 |---|---|---|---|
-| 6.12 | `RMX5200` / `PLK110` / `PLP120` / `PLZ110` / `OPD2513` / `PMA120` / `PLP110` / `OPD2511` | 11 | ✅ issue 报告者在 realme GT 8 Pro（`RMX5200`，6.12.23-g13404bb4d51d）上用本 App 的 prerelease 版真机跑通 |
+| 6.12 | `RMX5200` / `PLK110` / `PLP120` / `PLZ110` / `OPD2513` / `PMA120` / `PLP110` / `OPD2511` / `NX809J` | 12 | ✅ issue 报告者在 realme GT 8 Pro（`RMX5200`，6.12.23-g13404bb4d51d）上用本 App 的 prerelease 版真机跑通；红魔 11S Pro+（`NX809J`，6.12.38-g1ad7be92b3ed）真机跑通（见 §3） |
 | 6.18 | `PYB110` | 3 | ✅ 6.18.21 有外部实现（Yunnijian）真机成功记录；本仓 tool 在 6.18 上仍有两处未实测路径（见 §5） |
 
 > 每个内置档的完整 release 与标定样本来源见 §3；同一 build 可跨机型复用。
 
 ---
 
-## 3. 内核 build 一览（39 个）
+## 3. 内核 build 一览（40 个）
 
 App 自动选档以 **完整 `uname -r`** 为键（内核 build 身份，不是系统版本号）。
-下表与 `app/src/main/assets/profiles/index.json` 的 39 条记录一一对应。
+下表与 `app/src/main/assets/profiles/index.json` 的 40 条记录一一对应。
 
 | # | 家族 | 内核 build | 内核版本 | 完整 release（`uname -r`） | 标定样本 source |
 |---|---|---|---|---|---|
@@ -112,11 +112,13 @@ App 自动选档以 **完整 `uname -r`** 为键（内核 build 身份，不是�
 | 37 | 6.6 | `ge10635625ae9` | 6.6.118 | `6.6.118-android15-8-ge10635625ae9-abogki577807702-4k` | `PKX110_17.0.2.300(CN01)` |
 | 38 | 6.12 | `gb1d12d482d76` | 6.12.69 | `6.12.69-android16-6-gb1d12d482d76-ab16966461-4k` | `OPD2511_17.0.2.300(CN01)` |
 | 39 | 6.18 | `g5489049a8442` | 6.18.21 | `6.18.21-android17-5-g5489049a8442-ab16881216-4k` | `PYB110_17.0.2.301(CN01)` |
+| 40 | 6.12 | `g1ad7be92b3ed` | 6.12.38 | `6.12.38-android16-5-g1ad7be92b3ed-ab16465661-4k` | `NX809J_12.0.18` |
 
 真机验证记录（其余 build 为离线标定 + 同 release 内核逐字节一致）：
 
 - 6.6：一加 13（`PJZ110`）上 `g29d86c5fc9dd`、`g7e1f3c083cc6`、`g9bc34d5b0c79`、`gb1422e39c313` 等 build 真机跑通。
 - 6.12：`g13404bb4d51d`（6.12.23，`RMX5200`）有本 App prerelease 真机成功记录。
+- 6.12：`g1ad7be92b3ed`（6.12.38，`NX809J`，RedMagicOS 12.0.18）在本 App 上真机跑通（shell 身份 Shizuku → 整条链完成 → KernelSU late-load → `su` 可用，SELinux 保持 Enforcing）。
 - 6.18：`g7fcbffcad3e1`（6.18.21，`PYB110`）有外部实现真机成功记录。
 
 ---
@@ -142,7 +144,7 @@ App 自动选档以 **完整 `uname -r`** 为键（内核 build 身份，不是�
 
 顶层只有 `schema` / `note` / `profiles`（已移除未使用的顶层 `uhid_rd_data_off`）；
 `profiles` 为数组，每条包含 `release`（完整 `uname -r`）、`file`（`profiles/<kernel_key>.json`）、
-`kernel_key`（12 位 hex）、`source`（标定样本）。当前共 39 条，与磁盘 39 份配置档一致。
+`kernel_key`（12 位 hex）、`source`（标定样本）。当前共 40 条，与磁盘 40 份配置档一致。
 
 运行时流程：
 
@@ -211,7 +213,7 @@ System.getProperty("os.version") → 在 index.json 的 profiles 数组按 relea
 
 | 内容 | 位置 |
 |---|---|
-| 内置配置档（39 个） | `app/src/main/assets/profiles/` |
+| 内置配置档（40 个） | `app/src/main/assets/profiles/` |
 | 内置档索引 | `app/src/main/assets/profiles/index.json` |
 | 家族模板（3 个：6.6 / 6.12 / 6.18） | `app/src/main/assets/templates/` |
 | 标定模板与家族规则 | `docs/templates.md` |
